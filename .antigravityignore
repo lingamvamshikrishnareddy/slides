@@ -1,0 +1,9 @@
+node_modules
+dist
+.turbo
+coverage
+packages/test-fixtures/**/*.pptx
+apps/desktop/dist
+apps/desktop/out
+.env*
+!.env.example
