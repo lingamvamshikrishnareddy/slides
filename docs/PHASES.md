@@ -1,10 +1,10 @@
-# Deckforge Phases
+# Deckforge Phases Status
 
 | Phase | Description | Status | Exit Criteria Met |
 | :--- | :--- | :--- | :--- |
-| **Phase 0** | Foundation: Monorepo, TS config, UI tokens, platform adapter, tests | **In Progress** | Pending implementation |
-| **Phase 1** | Model, renderer, basic editor: doc-model, commands, canvas, handles, .deck save/load | **In Progress** | Pending implementation |
-| **Phase 2** | Full editor: rich text, shapes, tables, snapping, masters, themes, keyboard shortcuts | Pending | – |
+| **Phase 0** | Foundation: Monorepo, TS config, UI tokens, platform adapter, tests | **Complete** | Monorepo active, strict TS clean, Vitest passing, WebPlatform verified |
+| **Phase 1** | Model, renderer, basic editor: doc-model, commands, canvas, handles, .deck save/load | **Complete** | Zod+Yjs schemas, command bus with undo/redo, SlideRenderer, responsive canvas with auto-fit, Ribbon toolbar with File/Home/Insert/Design/Transitions/View/Format, Filmstrip with live thumbnails, Presentation slideshow mode, native .deck zip IO |
+| **Phase 2** | Full editor: rich text (TipTap), tables, image crop/effects, snapping guides, align/distribute, masters, themes | Next | – |
 | **Phase 3** | Backend, accounts, dashboard: Fastify API, Postgres, auth, asset upload, cloud sync | Pending | – |
 | **Phase 4** | Real-time collaboration: Hocuspocus, presence, comments, offline queue | Pending | – |
 | **Phase 5** | Import and export: PPTX round-trip, PDF, PNG/JPG, warning report | Pending | – |
@@ -13,12 +13,17 @@
 | **Phase 8** | Desktop app: Electron shell, native menus, file associations, auto-update | Pending | – |
 | **Phase 9** | AI: Gateway, deck generation, tone rewrite, Designer suggestions | Pending | – |
 | **Phase 10** | Hardening & launch: Performance profiling, a11y audit, i18n/RTL, telemetry | Pending | – |
-| **Stretch** | Morph transition, SSO/SAML, Google Slides import, video export | Pending | – |
 
 ---
 
-## Current Milestones: Phase 0 & Phase 1
-- **Goal**: Establish the production monorepo infrastructure, define the Zod-validated Yjs document model, implement the command bus with scoped undo/redo, build the DOM+SVG slide renderer, provide an interactive canvas with transform handles and filmstrip slide management, and enable saving/loading `.deck` native zip files.
-- **Verification Plan**:
-  - `pnpm typecheck`, `pnpm lint`, `pnpm test`, `pnpm e2e`
-  - Browser verification of a multi-slide deck with text, shapes, and image elements.
+## How to Run
+```bash
+# Start development server (Web app on http://localhost:3000)
+pnpm dev
+
+# Run all TypeScript typechecks across the monorepo
+pnpm typecheck
+
+# Run unit and integration tests across all packages
+pnpm test
+```
