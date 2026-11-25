@@ -70,6 +70,36 @@ export const ShapeRenderer: React.FC<ShapeRendererProps> = ({ element }) => {
           strokeLinejoin="round"
         />
       )}
+
+      {shapeType === 'diamond' && (
+        <polygon
+          points={`${w / 2},${strokeWidth} ${w - strokeWidth},${h / 2} ${w / 2},${h - strokeWidth} ${strokeWidth},${h / 2}`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
+      )}
+
+      {shapeType === 'hexagon' && (
+        <polygon
+          points={`${w * 0.25},${strokeWidth} ${w * 0.75},${strokeWidth} ${w - strokeWidth},${h / 2} ${w * 0.75},${h - strokeWidth} ${w * 0.25},${h - strokeWidth} ${strokeWidth},${h / 2}`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
+      )}
+
+      {shapeType === 'callout' && (
+        <path
+          d={`M ${cornerRadius + strokeWidth} ${strokeWidth} H ${w - cornerRadius - strokeWidth} A ${cornerRadius} ${cornerRadius} 0 0 1 ${w - strokeWidth} ${cornerRadius + strokeWidth} V ${h * 0.7} A ${cornerRadius} ${cornerRadius} 0 0 1 ${w - cornerRadius - strokeWidth} ${h * 0.7 + strokeWidth} H ${w * 0.45} L ${w * 0.25} ${h - strokeWidth} L ${w * 0.35} ${h * 0.7 + strokeWidth} H ${cornerRadius + strokeWidth} A ${cornerRadius} ${cornerRadius} 0 0 1 ${strokeWidth} ${h * 0.7} V ${cornerRadius + strokeWidth} A ${cornerRadius} ${cornerRadius} 0 0 1 ${cornerRadius + strokeWidth} ${strokeWidth} Z`}
+          fill={fill}
+          stroke={stroke}
+          strokeWidth={strokeWidth}
+          strokeLinejoin="round"
+        />
+      )}
     </svg>
   );
 };

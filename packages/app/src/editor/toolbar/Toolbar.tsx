@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import type { Deck, SlideElement } from '@deckforge/doc-model';
 import {
   CommandManager,
@@ -12,12 +12,23 @@ import { exportDeckZip, importDeckZip } from '@deckforge/doc-model';
 import { usePlatform } from '../../context/PlatformContext.js';
 import { useEditorUIStore } from '../../state/editorStore.js';
 import {
+  THEME_PRESETS,
+  FONT_FAMILIES,
+  FONT_SIZES,
+  STOCK_IMAGES,
+  SLIDE_LAYOUT_PRESETS,
+  ThemePreset
+} from './constants.js';
+import {
   Type,
   Square,
   Circle,
   Triangle,
   Star,
   ArrowRight,
+  Diamond,
+  Hexagon,
+  MessageSquare,
   Image as ImageIcon,
   Video as VideoIcon,
   Table as TableIcon,
@@ -32,18 +43,35 @@ import {
   Bold,
   Italic,
   Underline,
+  Strikethrough,
   AlignLeft,
   AlignCenter,
   AlignRight,
+  AlignJustify,
   Copy,
   Play,
   CheckCircle2,
   ChevronDown,
   Palette,
-  Plus
+  Plus,
+  MousePointer,
+  PenTool,
+  Highlighter,
+  Eraser,
+  FileText,
+  Sparkles,
+  Rocket,
+  Target,
+  BarChart2,
+  Lightbulb,
+  Globe,
+  Heart,
+  Trophy,
+  Download,
+  Printer
 } from 'lucide-react';
 
-export type RibbonTab = 'file' | 'home' | 'insert' | 'design' | 'transitions' | 'view' | 'format';
+export type RibbonTab = 'file' | 'home' | 'insert' | 'draw' | 'design' | 'transitions' | 'view' | 'format';
 
 export interface ToolbarProps {
   deck: Deck;
@@ -51,19 +79,18 @@ export interface ToolbarProps {
   onDeckLoaded?: (newDeck: Deck) => void;
 }
 
-export const THEME_PRESETS: { name: string; bg: string; text: string; primary: string; accent: string }[] = [
-  { name: 'Clean Light', bg: '#ffffff', text: '#0f172a', primary: '#2563eb', accent: '#38bdf8' },
-  { name: 'Modern Navy', bg: '#0f172a', text: '#f8fafc', primary: '#38bdf8', accent: '#818cf8' },
-  { name: 'Minimal Warm', bg: '#fefce8', text: '#292524', primary: '#d97706', accent: '#f59e0b' },
-  { name: 'Forest Emerald', bg: '#064e3b', text: '#ecfdf5', primary: '#34d399', accent: '#6ee7b7' },
-  { name: 'Slate Monochrome', bg: '#1e293b', text: '#ffffff', primary: '#94a3b8', accent: '#cbd5e1' }
-];
-
 export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLoaded }) => {
   const platform = usePlatform();
   const [activeTab, setActiveTab] = useState<RibbonTab>('home');
   const [isFileMenuOpen, setIsFileMenuOpen] = useState(false);
   const [isShapePickerOpen, setIsShapePickerOpen] = useState(false);
+  const [isPictureMenuOpen, setIsPictureMenuOpen] = useState(false);
+  const [isStockModalOpen, setIsStockModalOpen] = useState(false);
+  const [isTablePickerOpen, setIsTablePickerOpen] = useState(false);
+  const [tableHoverGrid, setTableHoverGrid] = useState<{ r: number; c: number }>({ r: 2, c: 2 });
+  const [isIconsPickerOpen, setIsIconsPickerOpen] = useState(false);
+  const [isLayoutPickerOpen, setIsLayoutPickerOpen] = useState(false);
+  const [isInfoModalOpen, setIsInfoModalOpen] = useState(false);
 
   const {
     selectedSlideId,
@@ -74,14 +101,21 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
     clearSelection,
     setIsPresenting,
     copiedElements,
-    setCopiedElements
+    setCopiedElements,
+    activeTool,
+    setActiveTool,
+    penColor,
+    setPenColor,
+    setPenWidth,
+    showNotesPane,
+    toggleNotesPane
   } = useEditorUIStore();
 
   const [canUndo, setCanUndo] = useState(() => commandManager.canUndo());
   const [canRedo, setCanRedo] = useState(() => commandManager.canRedo());
 
   // Keep Undo and Redo states reactively synchronized with Yjs undoManager
-  React.useEffect(() => {
+  useEffect(() => {
     const checkState = () => {
       setCanUndo(commandManager.canUndo());
       setCanRedo(commandManager.canRedo());
@@ -103,7 +137,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
       ? currentSlide.elements[selectedElementIds[0]!]
       : undefined;
 
-  // Insert Text
+  // Insert Text Box
   const handleInsertText = () => {
     if (!selectedSlideId) return;
     const newId = 'el-' + Math.random().toString(36).substring(2, 9);
@@ -115,7 +149,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
         name: 'Text box',
         x: 220,
         y: 180,
-        w: 360,
+        w: 380,
         h: 70,
         rotation: 0,
         flipX: false,
@@ -130,6 +164,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
         bold: false,
         italic: false,
         underline: false,
+        strikethrough: false,
         align: 'left',
         verticalAlign: 'top'
       }
@@ -138,7 +173,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
   };
 
   // Insert Shape
-  const handleInsertShape = (shapeType: 'rect' | 'ellipse' | 'triangle' | 'star' | 'arrow') => {
+  const handleInsertShape = (
+    shapeType: 'rect' | 'ellipse' | 'triangle' | 'star' | 'arrow' | 'diamond' | 'hexagon' | 'callout'
+  ) => {
     if (!selectedSlideId) return;
     setIsShapePickerOpen(false);
     const newId = 'el-' + Math.random().toString(36).substring(2, 9);
@@ -162,15 +199,16 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
         fill: '#3b82f6',
         stroke: '#1d4ed8',
         strokeWidth: 2,
-        cornerRadius: shapeType === 'rect' ? 8 : 0
+        cornerRadius: shapeType === 'rect' ? 8 : shapeType === 'callout' ? 12 : 0
       }
     });
     setSelectedElementIds([newId]);
   };
 
-  // Insert Image (Robust FileReader + Auto-select)
-  const handleInsertImage = async () => {
+  // Insert Local Device Image (Robust FileReader Data URL)
+  const handleInsertLocalImage = async () => {
     if (!selectedSlideId) return;
+    setIsPictureMenuOpen(false);
     const file = await platform.openFile('image/*');
     if (!file) return;
 
@@ -186,22 +224,424 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
           type: 'image',
           name: file.name,
           src: dataUrl,
-          x: 220,
-          y: 100,
-          w: 420,
-          h: 280,
+          x: 200,
+          y: 90,
+          w: 440,
+          h: 290,
           rotation: 0,
           flipX: false,
           flipY: false,
           opacity: 1,
           locked: false,
           hidden: false,
-          fit: 'contain'
+          fit: 'contain',
+          borderRadius: 0,
+          borderColor: 'transparent',
+          borderWidth: 0
         }
       });
       setSelectedElementIds([newId]);
     };
     reader.readAsDataURL(blob);
+  };
+
+  // Insert Stock Photo from Curated Gallery
+  const handleInsertStockPhoto = (url: string, name: string) => {
+    if (!selectedSlideId) return;
+    setIsStockModalOpen(false);
+    setIsPictureMenuOpen(false);
+    const newId = 'el-' + Math.random().toString(36).substring(2, 9);
+    commandManager.execute(createElementCommand, {
+      slideId: selectedSlideId,
+      element: {
+        id: newId,
+        type: 'image',
+        name,
+        src: url,
+        x: 180,
+        y: 80,
+        w: 480,
+        h: 320,
+        rotation: 0,
+        flipX: false,
+        flipY: false,
+        opacity: 1,
+        locked: false,
+        hidden: false,
+        fit: 'cover',
+        borderRadius: 8,
+        borderColor: 'transparent',
+        borderWidth: 0
+      }
+    });
+    setSelectedElementIds([newId]);
+  };
+
+  // Insert Image from Web URL
+  const handleInsertImageByUrl = () => {
+    if (!selectedSlideId) return;
+    setIsPictureMenuOpen(false);
+    const url = prompt(
+      'Enter Image URL:',
+      'https://images.unsplash.com/photo-1579546929518-9e396f3cc809?auto=format&fit=crop&w=800&q=80'
+    );
+    if (!url) return;
+
+    const newId = 'el-' + Math.random().toString(36).substring(2, 9);
+    commandManager.execute(createElementCommand, {
+      slideId: selectedSlideId,
+      element: {
+        id: newId,
+        type: 'image',
+        name: 'Web Image',
+        src: url,
+        x: 200,
+        y: 100,
+        w: 440,
+        h: 280,
+        rotation: 0,
+        flipX: false,
+        flipY: false,
+        opacity: 1,
+        locked: false,
+        hidden: false,
+        fit: 'contain',
+        borderRadius: 0,
+        borderColor: 'transparent',
+        borderWidth: 0
+      }
+    });
+    setSelectedElementIds([newId]);
+  };
+
+  // Insert Table
+  const handleInsertTable = (rows: number, cols: number) => {
+    if (!selectedSlideId) return;
+    setIsTablePickerOpen(false);
+    const newId = 'el-' + Math.random().toString(36).substring(2, 9);
+
+    const data: string[][] = [];
+    for (let r = 0; r < rows; r++) {
+      const row: string[] = [];
+      for (let c = 0; c < cols; c++) {
+        row.push(r === 0 ? `Header ${c + 1}` : `Item ${r},${c + 1}`);
+      }
+      data.push(row);
+    }
+
+    commandManager.execute(createElementCommand, {
+      slideId: selectedSlideId,
+      element: {
+        id: newId,
+        type: 'table',
+        name: `Table (${rows}×${cols})`,
+        x: 180,
+        y: 120,
+        w: 520,
+        h: Math.max(120, rows * 42),
+        rotation: 0,
+        flipX: false,
+        flipY: false,
+        opacity: 1,
+        locked: false,
+        hidden: false,
+        rows,
+        cols,
+        data,
+        headerRow: true,
+        striped: true,
+        borderColor: '#cbd5e1',
+        headerBg: '#2563eb',
+        headerColor: '#ffffff'
+      }
+    });
+    setSelectedElementIds([newId]);
+  };
+
+  // Insert Video
+  const handleInsertVideo = () => {
+    if (!selectedSlideId) return;
+    const url = prompt('Enter video URL (MP4 or WebM):', 'https://www.w3schools.com/html/mov_bbb.mp4');
+    if (!url) return;
+
+    const newId = 'el-' + Math.random().toString(36).substring(2, 9);
+    commandManager.execute(createElementCommand, {
+      slideId: selectedSlideId,
+      element: {
+        id: newId,
+        type: 'video',
+        name: 'Video Player',
+        src: url,
+        x: 180,
+        y: 100,
+        w: 520,
+        h: 290,
+        rotation: 0,
+        flipX: false,
+        flipY: false,
+        opacity: 1,
+        locked: false,
+        hidden: false,
+        autoplay: false,
+        loop: false,
+        controls: true
+      }
+    });
+    setSelectedElementIds([newId]);
+  };
+
+  // Insert Audio
+  const handleInsertAudio = () => {
+    if (!selectedSlideId) return;
+    const url = prompt(
+      'Enter Audio URL (MP3 or WAV):',
+      'https://www.soundhelix.com/examples/mp3/SoundHelix-Song-1.mp3'
+    );
+    if (!url) return;
+
+    const newId = 'el-' + Math.random().toString(36).substring(2, 9);
+    commandManager.execute(createElementCommand, {
+      slideId: selectedSlideId,
+      element: {
+        id: newId,
+        type: 'audio',
+        name: 'Audio Player',
+        src: url,
+        x: 240,
+        y: 200,
+        w: 380,
+        h: 54,
+        rotation: 0,
+        flipX: false,
+        flipY: false,
+        opacity: 1,
+        locked: false,
+        hidden: false,
+        autoplay: false,
+        loop: false,
+        controls: true
+      }
+    });
+    setSelectedElementIds([newId]);
+  };
+
+  // Insert Vector Icon
+  const handleInsertIcon = (
+    _iconName: string,
+    shapeType: 'rect' | 'ellipse' | 'triangle' | 'star' | 'arrow' | 'diamond' | 'hexagon' | 'callout'
+  ) => {
+    if (!selectedSlideId) return;
+    setIsIconsPickerOpen(false);
+    handleInsertShape(shapeType);
+  };
+
+  // Slide Layout Template Application
+  const handleApplySlideLayout = (layoutId: string) => {
+    if (!selectedSlideId || !currentSlide) return;
+    setIsLayoutPickerOpen(false);
+
+    // Clear existing elements on current slide and insert template elements
+    commandManager.doc.transact(() => {
+      const slidesMap = commandManager.doc.getMap('slides');
+      const slideMap = slidesMap.get(selectedSlideId) as any;
+      if (!slideMap) return;
+      const elementsMap = slideMap.get('elements') as any;
+      elementsMap.clear();
+
+      if (layoutId === 'title') {
+        commandManager.execute(createElementCommand, {
+          slideId: selectedSlideId,
+          element: {
+            type: 'text',
+            name: 'Title',
+            x: 80,
+            y: 150,
+            w: 800,
+            h: 90,
+            rotation: 0,
+            flipX: false,
+            flipY: false,
+            opacity: 1,
+            locked: false,
+            hidden: false,
+            content: 'Presentation Title',
+            fontSize: 48,
+            fontFamily: 'Inter',
+            color: '#0f172a',
+            bold: true,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+            align: 'center',
+            verticalAlign: 'middle'
+          }
+        });
+        commandManager.execute(createElementCommand, {
+          slideId: selectedSlideId,
+          element: {
+            type: 'text',
+            name: 'Subtitle',
+            x: 120,
+            y: 260,
+            w: 720,
+            h: 50,
+            rotation: 0,
+            flipX: false,
+            flipY: false,
+            opacity: 1,
+            locked: false,
+            hidden: false,
+            content: 'Add your presentation subtitle here',
+            fontSize: 22,
+            fontFamily: 'Inter',
+            color: '#64748b',
+            bold: false,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+            align: 'center',
+            verticalAlign: 'middle'
+          }
+        });
+      } else if (layoutId === 'title_content') {
+        commandManager.execute(createElementCommand, {
+          slideId: selectedSlideId,
+          element: {
+            type: 'text',
+            name: 'Header',
+            x: 60,
+            y: 40,
+            w: 840,
+            h: 60,
+            rotation: 0,
+            flipX: false,
+            flipY: false,
+            opacity: 1,
+            locked: false,
+            hidden: false,
+            content: 'Section Title',
+            fontSize: 36,
+            fontFamily: 'Inter',
+            color: '#0f172a',
+            bold: true,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+            align: 'left',
+            verticalAlign: 'middle'
+          }
+        });
+        commandManager.execute(createElementCommand, {
+          slideId: selectedSlideId,
+          element: {
+            type: 'text',
+            name: 'Content',
+            x: 60,
+            y: 130,
+            w: 840,
+            h: 340,
+            rotation: 0,
+            flipX: false,
+            flipY: false,
+            opacity: 1,
+            locked: false,
+            hidden: false,
+            content: '• Key takeaway point one\n• Supporting evidence and metric\n• Next steps and action plan',
+            fontSize: 24,
+            fontFamily: 'Inter',
+            color: '#334155',
+            bold: false,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+            align: 'left',
+            verticalAlign: 'top'
+          }
+        });
+      } else if (layoutId === 'two_column') {
+        commandManager.execute(createElementCommand, {
+          slideId: selectedSlideId,
+          element: {
+            type: 'text',
+            name: 'Header',
+            x: 60,
+            y: 40,
+            w: 840,
+            h: 60,
+            rotation: 0,
+            flipX: false,
+            flipY: false,
+            opacity: 1,
+            locked: false,
+            hidden: false,
+            content: 'Comparison Overview',
+            fontSize: 36,
+            fontFamily: 'Inter',
+            color: '#0f172a',
+            bold: true,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+            align: 'left',
+            verticalAlign: 'middle'
+          }
+        });
+        commandManager.execute(createElementCommand, {
+          slideId: selectedSlideId,
+          element: {
+            type: 'text',
+            name: 'Column 1',
+            x: 60,
+            y: 130,
+            w: 400,
+            h: 340,
+            rotation: 0,
+            flipX: false,
+            flipY: false,
+            opacity: 1,
+            locked: false,
+            hidden: false,
+            content: 'Option A\n\n• Primary advantage\n• Faster deployment\n• Reduced operational cost',
+            fontSize: 20,
+            fontFamily: 'Inter',
+            color: '#1e293b',
+            bold: false,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+            align: 'left',
+            verticalAlign: 'top'
+          }
+        });
+        commandManager.execute(createElementCommand, {
+          slideId: selectedSlideId,
+          element: {
+            type: 'text',
+            name: 'Column 2',
+            x: 500,
+            y: 130,
+            w: 400,
+            h: 340,
+            rotation: 0,
+            flipX: false,
+            flipY: false,
+            opacity: 1,
+            locked: false,
+            hidden: false,
+            content: 'Option B\n\n• High customizability\n• Enterprise security model\n• Dedicated support tier',
+            fontSize: 20,
+            fontFamily: 'Inter',
+            color: '#1e293b',
+            bold: false,
+            italic: false,
+            underline: false,
+            strikethrough: false,
+            align: 'left',
+            verticalAlign: 'top'
+          }
+        });
+      }
+    }, 'apply-layout');
   };
 
   // Clipboard operations
@@ -243,46 +683,19 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
     setSelectedElementIds(newSelected);
   };
 
-  // Insert Video
-  const handleInsertVideo = () => {
-    if (!selectedSlideId) return;
-    const url = prompt('Enter video URL (MP4 or WebM):', 'https://www.w3schools.com/html/mov_bbb.mp4');
-    if (!url) return;
-
-    commandManager.execute(createElementCommand, {
-      slideId: selectedSlideId,
-      element: {
-        type: 'video',
-        name: 'Video Player',
-        src: url,
-        x: 200,
-        y: 100,
-        w: 480,
-        h: 270,
-        rotation: 0,
-        flipX: false,
-        flipY: false,
-        opacity: 1,
-        locked: false,
-        hidden: false,
-        autoplay: false,
-        loop: false,
-        controls: true
-      }
-    });
-  };
-
-  // Duplicate Element
   const handleDuplicateElement = () => {
     if (!selectedElement || !currentSlide) return;
+    const newId = 'el-' + Math.random().toString(36).substring(2, 9);
     commandManager.execute(createElementCommand, {
       slideId: currentSlide.id,
       element: {
         ...selectedElement,
+        id: newId,
         x: selectedElement.x + 20,
         y: selectedElement.y + 20
       }
     });
+    setSelectedElementIds([newId]);
   };
 
   // Save / Open .deck
@@ -308,10 +721,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
   };
 
   // Apply Theme
-  const handleApplyTheme = (themePreset: typeof THEME_PRESETS[0]) => {
+  const handleApplyTheme = (themePreset: ThemePreset) => {
     const slidesMap = commandManager.doc.getMap('slides');
     commandManager.doc.transact(() => {
-      // Update deck theme
       const deckMap = commandManager.doc.getMap('deck');
       deckMap.set('theme', {
         id: themePreset.name.toLowerCase().replace(/\s+/g, '-'),
@@ -320,13 +732,12 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
           background: themePreset.bg,
           text: themePreset.text,
           primary: themePreset.primary,
-          secondary: '#64748b',
+          secondary: themePreset.secondary,
           accent: themePreset.accent
         },
         fonts: { heading: 'Inter', body: 'Inter' }
       });
 
-      // Update current slide background
       if (currentSlide) {
         const slideMap = slidesMap.get(currentSlide.id) as any;
         if (slideMap) {
@@ -338,7 +749,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
 
   return (
     <header className="bg-white border-b border-slate-200 flex flex-col select-none relative z-50">
-      {/* 1. TOP TITLE BAR */}
+      {/* 1. TOP TITLE BAR (PowerPoint Style) */}
       <div className="h-11 px-4 flex items-center justify-between border-b border-slate-100 bg-white">
         <div className="flex items-center gap-3">
           <div className="flex items-center gap-2">
@@ -354,68 +765,101 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
             type="text"
             defaultValue={deck.title}
             aria-label="Presentation title"
-            className="text-xs font-semibold text-slate-700 hover:bg-slate-100 px-2 py-1 rounded transition border border-transparent focus:border-blue-500 focus:bg-white focus:outline-none min-w-[180px]"
+            className="text-xs font-semibold text-slate-700 hover:bg-slate-100 px-2 py-1 rounded transition border border-transparent focus:border-blue-500 focus:bg-white focus:outline-none min-w-[200px]"
             onBlur={(e) => {
               const metaMap = commandManager.doc.getMap('deck');
               metaMap.set('title', e.target.value);
             }}
           />
 
-          <div className="flex items-center gap-1 text-[11px] text-emerald-600 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200/60">
-            <CheckCircle2 size={12} />
-            <span>Saved locally</span>
+          <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200/60 shadow-xs">
+            <CheckCircle2 size={13} className="text-emerald-600" />
+            <span>Autosaved locally</span>
           </div>
         </div>
 
-        {/* Top Right: Present & Quick Actions */}
+        {/* Top Right: Present & Speaker Notes quick action */}
         <div className="flex items-center gap-2">
+          <button
+            onClick={toggleNotesPane}
+            className={`flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md font-medium border transition cursor-pointer ${
+              showNotesPane
+                ? 'bg-blue-50 text-blue-700 border-blue-300'
+                : 'text-slate-600 border-slate-200 hover:bg-slate-50'
+            }`}
+          >
+            <FileText size={13} /> Notes
+          </button>
+
           <button
             onClick={() => setIsPresenting(true)}
             className="flex items-center gap-1.5 text-xs bg-red-600 hover:bg-red-700 text-white px-3.5 py-1.5 rounded-md font-semibold shadow-sm transition cursor-pointer"
           >
-            <Play size={13} fill="currentColor" /> Present
+            <Play size={13} fill="currentColor" /> Present (F5)
           </button>
         </div>
       </div>
 
       {/* 2. RIBBON TAB HEADERS */}
       <div className="h-9 px-4 flex items-center gap-1 bg-slate-50 border-b border-slate-200 text-xs font-medium text-slate-600">
-        {/* File Button with Dropdown */}
+        {/* File Menu Dropdown Button */}
         <div className="relative">
           <button
             onClick={() => setIsFileMenuOpen(!isFileMenuOpen)}
             className={`px-3 py-1.5 rounded text-xs font-semibold transition cursor-pointer flex items-center gap-1 ${
-              isFileMenuOpen ? 'bg-blue-600 text-white' : 'hover:bg-slate-200 text-slate-800'
+              isFileMenuOpen ? 'bg-blue-600 text-white shadow-xs' : 'hover:bg-slate-200 text-slate-800'
             }`}
           >
             File <ChevronDown size={12} />
           </button>
 
-          {/* File Dropdown Menu */}
+          {/* File Menu Dropdown (Matching PowerPoint Web screenshot) */}
           {isFileMenuOpen && (
-            <div className="absolute left-0 top-full mt-1 w-52 bg-white rounded-lg shadow-xl border border-slate-200 py-1 z-50 text-xs">
+            <div className="absolute left-0 top-full mt-1 w-64 bg-white rounded-lg shadow-2xl border border-slate-200 py-2 z-50 text-xs animate-in fade-in zoom-in-95 duration-100">
+              <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/80 mb-1">
+                <div className="flex items-center gap-1.5 text-emerald-600 font-semibold text-[11px]">
+                  <CheckCircle2 size={13} />
+                  <span>Autosaved to Documents</span>
+                </div>
+                <div className="text-[10px] text-slate-400 mt-0.5 truncate">{deck.title}</div>
+              </div>
+
               <button
                 onClick={() => {
                   commandManager.execute(createSlideCommand, {});
                   setIsFileMenuOpen(false);
                 }}
-                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2 cursor-pointer text-slate-700"
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium"
               >
-                <Plus size={14} /> New Slide
+                <Plus size={15} className="text-blue-600" /> New Slide
               </button>
+
               <button
                 onClick={handleOpenDeck}
-                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2 cursor-pointer text-slate-700"
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700"
               >
-                <FolderOpen size={14} /> Open .deck...
+                <FolderOpen size={15} className="text-amber-600" /> Open .deck File...
               </button>
+
               <button
                 onClick={handleSaveDeck}
-                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2 cursor-pointer text-slate-700 font-medium"
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium"
               >
-                <Save size={14} /> Save .deck
+                <Save size={15} className="text-emerald-600" /> Save .deck File
               </button>
-              <div className="border-t border-slate-100 my-1" />
+
+              <div className="border-t border-slate-100 my-1.5" />
+
+              <button
+                onClick={() => {
+                  setIsFileMenuOpen(false);
+                  window.print();
+                }}
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700"
+              >
+                <Printer size={15} className="text-slate-600" /> Print / Export PDF...
+              </button>
+
               <button
                 onClick={() => {
                   const jsonStr = JSON.stringify(deck, null, 2);
@@ -427,20 +871,32 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                   a.click();
                   setIsFileMenuOpen(false);
                 }}
-                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2 cursor-pointer text-slate-700"
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700"
               >
-                Export JSON
+                <Download size={15} className="text-indigo-600" /> Export JSON
+              </button>
+
+              <div className="border-t border-slate-100 my-1.5" />
+
+              <button
+                onClick={() => {
+                  setIsFileMenuOpen(false);
+                  setIsInfoModalOpen(true);
+                }}
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700"
+              >
+                <FileText size={15} className="text-slate-500" /> Presentation Info
               </button>
             </div>
           )}
         </div>
 
-        {/* Ribbon Tabs */}
-        {(['home', 'insert', 'design', 'transitions', 'view'] as RibbonTab[]).map((tab) => (
+        {/* Tab Headers */}
+        {(['home', 'insert', 'draw', 'design', 'transitions', 'view'] as RibbonTab[]).map((tab) => (
           <button
             key={tab}
             onClick={() => setActiveTab(tab)}
-            className={`px-3 py-1.5 rounded transition cursor-pointer capitalize ${
+            className={`px-3 py-1.5 rounded transition cursor-pointer capitalize font-medium ${
               activeTab === tab
                 ? 'bg-white text-blue-600 font-semibold shadow-xs border border-slate-200/80'
                 : 'hover:bg-slate-200/70 text-slate-600'
@@ -450,25 +906,31 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
           </button>
         ))}
 
-        {/* Contextual Shape/Format tab when element is selected */}
+        {/* Contextual Format Tab when an element is selected */}
         {selectedElement && (
           <button
             onClick={() => setActiveTab('format')}
-            className={`px-3 py-1.5 rounded transition cursor-pointer font-semibold ${
+            className={`px-3 py-1.5 rounded transition cursor-pointer font-semibold capitalize ${
               activeTab === 'format'
                 ? 'bg-orange-50 text-orange-700 border border-orange-200 shadow-xs'
                 : 'text-orange-600 hover:bg-orange-50/50'
             }`}
           >
-            {selectedElement.type === 'shape' ? 'Shape Format' : 'Text Format'}
+            {selectedElement.type === 'shape'
+              ? 'Shape Format'
+              : selectedElement.type === 'image'
+              ? 'Picture Format'
+              : selectedElement.type === 'table'
+              ? 'Table Format'
+              : 'Text Format'}
           </button>
         )}
       </div>
 
-      {/* 3. RIBBON PANEL CONTENT */}
+      {/* 3. RIBBON PANEL TOOLBAR CONTENT */}
       <div className="h-16 px-4 flex items-center justify-between bg-white text-xs text-slate-700 overflow-x-auto">
         <div className="flex items-center gap-3">
-          {/* HOME TAB */}
+          {/* ===================== HOME TAB ===================== */}
           {activeTab === 'home' && (
             <>
               {/* Undo / Redo */}
@@ -481,7 +943,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                   }}
                   disabled={!canUndo}
                   title="Undo (Ctrl+Z)"
-                  className="p-1.5 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                  className="p-1.5 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer text-slate-700"
                 >
                   <Undo2 size={16} />
                 </button>
@@ -492,8 +954,8 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                     setCanRedo(commandManager.canRedo());
                   }}
                   disabled={!canRedo}
-                  title="Redo (Ctrl+Y)"
-                  className="p-1.5 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
+                  title="Redo (Ctrl+Y or Ctrl+Shift+Z)"
+                  className="p-1.5 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer text-slate-700"
                 >
                   <Redo2 size={16} />
                 </button>
@@ -502,33 +964,33 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
               {/* Clipboard: Cut, Copy, Paste */}
               <div className="flex items-center gap-1 border-r border-slate-200 pr-3">
                 <button
-                  onClick={handleCut}
-                  disabled={selectedElementIds.length === 0}
-                  title="Cut (Ctrl+X)"
-                  className="px-2 py-1 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer text-xs"
+                  onClick={handlePaste}
+                  disabled={copiedElements.length === 0}
+                  title="Paste (Ctrl+V)"
+                  className="px-2 py-1 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer font-medium"
                 >
-                  Cut
+                  Paste
                 </button>
                 <button
                   onClick={handleCopy}
                   disabled={selectedElementIds.length === 0}
                   title="Copy (Ctrl+C)"
-                  className="px-2 py-1 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer text-xs flex items-center gap-1"
+                  className="px-2 py-1 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
                 >
-                  <Copy size={13} /> Copy
+                  Copy
                 </button>
                 <button
-                  onClick={handlePaste}
-                  disabled={copiedElements.length === 0}
-                  title="Paste (Ctrl+V)"
-                  className="px-2 py-1 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer text-xs"
+                  onClick={handleCut}
+                  disabled={selectedElementIds.length === 0}
+                  title="Cut (Ctrl+X)"
+                  className="px-2 py-1 rounded hover:bg-slate-100 disabled:opacity-30 cursor-pointer"
                 >
-                  Paste
+                  Cut
                 </button>
               </div>
 
-              {/* New Slide */}
-              <div className="flex items-center gap-1 border-r border-slate-200 pr-3">
+              {/* Slides: New Slide & Layout */}
+              <div className="flex items-center gap-1.5 border-r border-slate-200 pr-3">
                 <button
                   onClick={() => commandManager.execute(createSlideCommand, {})}
                   className="flex flex-col items-center justify-center px-2 py-1 rounded hover:bg-slate-100 cursor-pointer text-[11px]"
@@ -536,49 +998,84 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                   <Plus size={16} className="text-blue-600" />
                   <span>New Slide</span>
                 </button>
+
+                <div className="relative">
+                  <button
+                    onClick={() => setIsLayoutPickerOpen(!isLayoutPickerOpen)}
+                    className="flex flex-col items-center justify-center px-2 py-1 rounded hover:bg-slate-100 cursor-pointer text-[11px]"
+                  >
+                    <span className="flex items-center gap-0.5">
+                      Layout <ChevronDown size={10} />
+                    </span>
+                  </button>
+
+                  {isLayoutPickerOpen && (
+                    <div className="absolute left-0 top-full mt-1 w-48 bg-white border border-slate-200 rounded-lg shadow-xl py-1 z-50">
+                      {SLIDE_LAYOUT_PRESETS.map((layout) => (
+                        <button
+                          key={layout.id}
+                          onClick={() => handleApplySlideLayout(layout.id)}
+                          className="w-full text-left px-3 py-1.5 hover:bg-slate-100 cursor-pointer"
+                        >
+                          <div className="font-medium text-slate-800">{layout.name}</div>
+                          <div className="text-[10px] text-slate-500">{layout.desc}</div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
 
-              {/* Quick Text / Font Controls */}
+              {/* Font Typography Group */}
               <div className="flex items-center gap-1.5 border-r border-slate-200 pr-3">
                 <button
                   onClick={handleInsertText}
-                  className="flex items-center gap-1 px-2 py-1 rounded hover:bg-slate-100 cursor-pointer font-medium"
+                  className="flex items-center gap-1 px-2 py-1 rounded hover:bg-slate-100 cursor-pointer font-medium mr-1"
                 >
                   <Type size={15} /> Text Box
                 </button>
 
                 {selectedElement?.type === 'text' && currentSlide && (
                   <>
-                    <div className="flex items-center border border-slate-200 rounded overflow-hidden">
-                      <button
-                        onClick={() =>
-                          commandManager.execute(updateElementStyleCommand, {
-                            slideId: currentSlide.id,
-                            elementId: selectedElement.id,
-                            patch: { fontSize: Math.max(12, selectedElement.fontSize - 2) }
-                          })
-                        }
-                        className="px-1.5 py-0.5 hover:bg-slate-100 cursor-pointer"
-                      >
-                        -
-                      </button>
-                      <span className="px-2 py-0.5 font-mono min-w-8 text-center text-xs">
-                        {selectedElement.fontSize}
-                      </span>
-                      <button
-                        onClick={() =>
-                          commandManager.execute(updateElementStyleCommand, {
-                            slideId: currentSlide.id,
-                            elementId: selectedElement.id,
-                            patch: { fontSize: Math.min(96, selectedElement.fontSize + 2) }
-                          })
-                        }
-                        className="px-1.5 py-0.5 hover:bg-slate-100 cursor-pointer"
-                      >
-                        +
-                      </button>
-                    </div>
+                    {/* Font Family Picker */}
+                    <select
+                      value={selectedElement.fontFamily}
+                      onChange={(e) =>
+                        commandManager.execute(updateElementStyleCommand, {
+                          slideId: currentSlide.id,
+                          elementId: selectedElement.id,
+                          patch: { fontFamily: e.target.value }
+                        })
+                      }
+                      className="bg-white border border-slate-200 rounded px-2 py-1 text-xs cursor-pointer focus:outline-none"
+                    >
+                      {FONT_FAMILIES.map((f) => (
+                        <option key={f} value={f}>
+                          {f}
+                        </option>
+                      ))}
+                    </select>
 
+                    {/* Font Size Picker */}
+                    <select
+                      value={selectedElement.fontSize}
+                      onChange={(e) =>
+                        commandManager.execute(updateElementStyleCommand, {
+                          slideId: currentSlide.id,
+                          elementId: selectedElement.id,
+                          patch: { fontSize: Number(e.target.value) }
+                        })
+                      }
+                      className="bg-white border border-slate-200 rounded px-1.5 py-1 text-xs cursor-pointer focus:outline-none"
+                    >
+                      {FONT_SIZES.map((s) => (
+                        <option key={s} value={s}>
+                          {s}
+                        </option>
+                      ))}
+                    </select>
+
+                    {/* Bold, Italic, Underline, Strikethrough */}
                     <button
                       onClick={() =>
                         commandManager.execute(updateElementStyleCommand, {
@@ -587,6 +1084,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                           patch: { bold: !selectedElement.bold }
                         })
                       }
+                      title="Bold (Ctrl+B)"
                       className={`p-1 rounded cursor-pointer ${
                         selectedElement.bold ? 'bg-blue-100 text-blue-700' : 'hover:bg-slate-100'
                       }`}
@@ -601,6 +1099,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                           patch: { italic: !selectedElement.italic }
                         })
                       }
+                      title="Italic (Ctrl+I)"
                       className={`p-1 rounded cursor-pointer ${
                         selectedElement.italic ? 'bg-blue-100 text-blue-700' : 'hover:bg-slate-100'
                       }`}
@@ -615,15 +1114,32 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                           patch: { underline: !selectedElement.underline }
                         })
                       }
+                      title="Underline (Ctrl+U)"
                       className={`p-1 rounded cursor-pointer ${
                         selectedElement.underline ? 'bg-blue-100 text-blue-700' : 'hover:bg-slate-100'
                       }`}
                     >
                       <Underline size={14} />
                     </button>
+                    <button
+                      onClick={() =>
+                        commandManager.execute(updateElementStyleCommand, {
+                          slideId: currentSlide.id,
+                          elementId: selectedElement.id,
+                          patch: { strikethrough: !selectedElement.strikethrough }
+                        })
+                      }
+                      title="Strikethrough"
+                      className={`p-1 rounded cursor-pointer ${
+                        selectedElement.strikethrough ? 'bg-blue-100 text-blue-700' : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      <Strikethrough size={14} />
+                    </button>
 
                     <div className="w-px h-3.5 bg-slate-200 mx-0.5" />
 
+                    {/* Alignments */}
                     <button
                       onClick={() =>
                         commandManager.execute(updateElementStyleCommand, {
@@ -669,8 +1185,24 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                     >
                       <AlignRight size={14} />
                     </button>
+                    <button
+                      onClick={() =>
+                        commandManager.execute(updateElementStyleCommand, {
+                          slideId: currentSlide.id,
+                          elementId: selectedElement.id,
+                          patch: { align: 'justify' }
+                        })
+                      }
+                      title="Justify"
+                      className={`p-1 rounded cursor-pointer ${
+                        selectedElement.align === 'justify' ? 'bg-blue-100 text-blue-700' : 'hover:bg-slate-100'
+                      }`}
+                    >
+                      <AlignJustify size={14} />
+                    </button>
 
-                    <label className="flex items-center gap-1 cursor-pointer">
+                    {/* Text Color */}
+                    <label className="flex items-center gap-1 cursor-pointer" title="Font Color">
                       <input
                         type="color"
                         value={selectedElement.color}
@@ -688,7 +1220,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                 )}
               </div>
 
-              {/* Quick Shapes Picker */}
+              {/* Quick Shapes */}
               <div className="flex items-center gap-1 border-r border-slate-200 pr-3">
                 <button
                   onClick={() => handleInsertShape('rect')}
@@ -727,7 +1259,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                 </button>
               </div>
 
-              {/* Arrange / Duplicate */}
+              {/* Duplicate & Delete */}
               {selectedElement && currentSlide && (
                 <div className="flex items-center gap-1">
                   <button
@@ -755,7 +1287,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
             </>
           )}
 
-          {/* INSERT TAB */}
+          {/* ===================== INSERT TAB ===================== */}
           {activeTab === 'insert' && (
             <div className="flex items-center gap-3">
               <button
@@ -776,14 +1308,46 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                 <span>Text Box</span>
               </button>
 
-              <button
-                onClick={handleInsertImage}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-slate-100 cursor-pointer text-[11px]"
-              >
-                <ImageIcon size={18} className="text-emerald-600 mb-0.5" />
-                <span>Pictures</span>
-              </button>
+              {/* Pictures Dropdown */}
+              <div className="relative">
+                <button
+                  onClick={() => setIsPictureMenuOpen(!isPictureMenuOpen)}
+                  className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-slate-100 cursor-pointer text-[11px]"
+                >
+                  <ImageIcon size={18} className="text-emerald-600 mb-0.5" />
+                  <span className="flex items-center gap-0.5">
+                    Pictures <ChevronDown size={10} />
+                  </span>
+                </button>
 
+                {isPictureMenuOpen && (
+                  <div className="absolute left-0 top-full mt-1 w-48 bg-white border border-slate-200 rounded-lg shadow-xl py-1 z-50">
+                    <button
+                      onClick={handleInsertLocalImage}
+                      className="w-full text-left px-3 py-1.5 hover:bg-slate-100 cursor-pointer"
+                    >
+                      This Device (Local)...
+                    </button>
+                    <button
+                      onClick={() => {
+                        setIsPictureMenuOpen(false);
+                        setIsStockModalOpen(true);
+                      }}
+                      className="w-full text-left px-3 py-1.5 hover:bg-slate-100 cursor-pointer"
+                    >
+                      Stock Photos...
+                    </button>
+                    <button
+                      onClick={handleInsertImageByUrl}
+                      className="w-full text-left px-3 py-1.5 hover:bg-slate-100 cursor-pointer"
+                    >
+                      From Web URL...
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Video */}
               <button
                 onClick={handleInsertVideo}
                 className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-slate-100 cursor-pointer text-[11px]"
@@ -792,6 +1356,54 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                 <span>Video</span>
               </button>
 
+              {/* Audio */}
+              <button
+                onClick={handleInsertAudio}
+                className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-slate-100 cursor-pointer text-[11px]"
+              >
+                <Music size={18} className="text-pink-600 mb-0.5" />
+                <span>Audio</span>
+              </button>
+
+              {/* Table Grid Picker */}
+              <div className="relative">
+                <button
+                  onClick={() => setIsTablePickerOpen(!isTablePickerOpen)}
+                  className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-slate-100 cursor-pointer text-[11px]"
+                >
+                  <TableIcon size={18} className="text-blue-600 mb-0.5" />
+                  <span className="flex items-center gap-0.5">
+                    Table <ChevronDown size={10} />
+                  </span>
+                </button>
+
+                {isTablePickerOpen && (
+                  <div className="absolute left-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-xl p-3 z-50">
+                    <div className="text-[11px] font-semibold text-slate-700 mb-2">
+                      Insert Table ({tableHoverGrid.r}×{tableHoverGrid.c})
+                    </div>
+                    <div className="grid grid-cols-6 gap-1 mb-2">
+                      {Array.from({ length: 6 }).map((_, r) =>
+                        Array.from({ length: 6 }).map((_, c) => {
+                          const isHighlighted = r < tableHoverGrid.r && c < tableHoverGrid.c;
+                          return (
+                            <div
+                              key={`${r}-${c}`}
+                              onMouseEnter={() => setTableHoverGrid({ r: r + 1, c: c + 1 })}
+                              onClick={() => handleInsertTable(r + 1, c + 1)}
+                              className={`w-4 h-4 border rounded cursor-pointer transition ${
+                                isHighlighted ? 'bg-blue-500 border-blue-600' : 'bg-slate-100 border-slate-300'
+                              }`}
+                            />
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Shapes Gallery */}
               <div className="relative">
                 <button
                   onClick={() => setIsShapePickerOpen(!isShapePickerOpen)}
@@ -804,67 +1416,231 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                 </button>
 
                 {isShapePickerOpen && (
-                  <div className="absolute left-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-xl p-2 grid grid-cols-5 gap-2 z-50">
-                    <button
-                      onClick={() => handleInsertShape('rect')}
-                      className="p-2 hover:bg-blue-50 rounded cursor-pointer"
-                      title="Rectangle"
-                    >
-                      <Square size={20} className="text-blue-600" />
-                    </button>
-                    <button
-                      onClick={() => handleInsertShape('ellipse')}
-                      className="p-2 hover:bg-blue-50 rounded cursor-pointer"
-                      title="Circle"
-                    >
-                      <Circle size={20} className="text-blue-600" />
-                    </button>
-                    <button
-                      onClick={() => handleInsertShape('triangle')}
-                      className="p-2 hover:bg-blue-50 rounded cursor-pointer"
-                      title="Triangle"
-                    >
-                      <Triangle size={20} className="text-blue-600" />
-                    </button>
-                    <button
-                      onClick={() => handleInsertShape('star')}
-                      className="p-2 hover:bg-blue-50 rounded cursor-pointer"
-                      title="Star"
-                    >
-                      <Star size={20} className="text-blue-600" />
-                    </button>
-                    <button
-                      onClick={() => handleInsertShape('arrow')}
-                      className="p-2 hover:bg-blue-50 rounded cursor-pointer"
-                      title="Arrow"
-                    >
-                      <ArrowRight size={20} className="text-blue-600" />
-                    </button>
+                  <div className="absolute left-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-xl p-3 w-64 z-50">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                      Basic Shapes
+                    </div>
+                    <div className="grid grid-cols-4 gap-2 mb-3">
+                      <button
+                        onClick={() => handleInsertShape('rect')}
+                        className="p-1.5 hover:bg-blue-50 rounded flex flex-col items-center text-[10px]"
+                      >
+                        <Square size={18} className="text-blue-600" />
+                        <span>Rect</span>
+                      </button>
+                      <button
+                        onClick={() => handleInsertShape('ellipse')}
+                        className="p-1.5 hover:bg-blue-50 rounded flex flex-col items-center text-[10px]"
+                      >
+                        <Circle size={18} className="text-blue-600" />
+                        <span>Circle</span>
+                      </button>
+                      <button
+                        onClick={() => handleInsertShape('triangle')}
+                        className="p-1.5 hover:bg-blue-50 rounded flex flex-col items-center text-[10px]"
+                      >
+                        <Triangle size={18} className="text-blue-600" />
+                        <span>Triangle</span>
+                      </button>
+                      <button
+                        onClick={() => handleInsertShape('diamond')}
+                        className="p-1.5 hover:bg-blue-50 rounded flex flex-col items-center text-[10px]"
+                      >
+                        <Diamond size={18} className="text-blue-600" />
+                        <span>Diamond</span>
+                      </button>
+                    </div>
+
+                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                      Symbols & Callouts
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      <button
+                        onClick={() => handleInsertShape('star')}
+                        className="p-1.5 hover:bg-blue-50 rounded flex flex-col items-center text-[10px]"
+                      >
+                        <Star size={18} className="text-blue-600" />
+                        <span>Star</span>
+                      </button>
+                      <button
+                        onClick={() => handleInsertShape('arrow')}
+                        className="p-1.5 hover:bg-blue-50 rounded flex flex-col items-center text-[10px]"
+                      >
+                        <ArrowRight size={18} className="text-blue-600" />
+                        <span>Arrow</span>
+                      </button>
+                      <button
+                        onClick={() => handleInsertShape('hexagon')}
+                        className="p-1.5 hover:bg-blue-50 rounded flex flex-col items-center text-[10px]"
+                      >
+                        <Hexagon size={18} className="text-blue-600" />
+                        <span>Hexagon</span>
+                      </button>
+                      <button
+                        onClick={() => handleInsertShape('callout')}
+                        className="p-1.5 hover:bg-blue-50 rounded flex flex-col items-center text-[10px]"
+                      >
+                        <MessageSquare size={18} className="text-blue-600" />
+                        <span>Callout</span>
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
 
-              <div className="w-px h-8 bg-slate-200" />
+              {/* Vector Icons Gallery */}
+              <div className="relative">
+                <button
+                  onClick={() => setIsIconsPickerOpen(!isIconsPickerOpen)}
+                  className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-slate-100 cursor-pointer text-[11px]"
+                >
+                  <Sparkles size={18} className="text-amber-500 mb-0.5" />
+                  <span className="flex items-center gap-0.5">
+                    Icons <ChevronDown size={10} />
+                  </span>
+                </button>
 
-              <button
-                onClick={() => alert('Tables will be fully editable in Phase 2!')}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-slate-100 cursor-pointer text-[11px]"
-              >
-                <TableIcon size={18} className="text-slate-600 mb-0.5" />
-                <span>Table</span>
-              </button>
-
-              <button
-                onClick={() => alert('Audio elements are supported via audio element in Phase 2!')}
-                className="flex flex-col items-center justify-center px-2.5 py-1 rounded hover:bg-slate-100 cursor-pointer text-[11px]"
-              >
-                <Music size={18} className="text-slate-600 mb-0.5" />
-                <span>Audio</span>
-              </button>
+                {isIconsPickerOpen && (
+                  <div className="absolute left-0 top-full mt-1 bg-white border border-slate-200 rounded-lg shadow-xl p-3 w-56 z-50">
+                    <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-2">
+                      Presentation Icons
+                    </div>
+                    <div className="grid grid-cols-4 gap-2">
+                      <button
+                        onClick={() => handleInsertIcon('rocket', 'arrow')}
+                        className="p-2 hover:bg-slate-100 rounded text-slate-700 flex justify-center"
+                        title="Rocket"
+                      >
+                        <Rocket size={18} />
+                      </button>
+                      <button
+                        onClick={() => handleInsertIcon('target', 'diamond')}
+                        className="p-2 hover:bg-slate-100 rounded text-slate-700 flex justify-center"
+                        title="Target"
+                      >
+                        <Target size={18} />
+                      </button>
+                      <button
+                        onClick={() => handleInsertIcon('chart', 'rect')}
+                        className="p-2 hover:bg-slate-100 rounded text-slate-700 flex justify-center"
+                        title="Chart"
+                      >
+                        <BarChart2 size={18} />
+                      </button>
+                      <button
+                        onClick={() => handleInsertIcon('lightbulb', 'star')}
+                        className="p-2 hover:bg-slate-100 rounded text-slate-700 flex justify-center"
+                        title="Idea"
+                      >
+                        <Lightbulb size={18} />
+                      </button>
+                      <button
+                        onClick={() => handleInsertIcon('globe', 'ellipse')}
+                        className="p-2 hover:bg-slate-100 rounded text-slate-700 flex justify-center"
+                        title="Global"
+                      >
+                        <Globe size={18} />
+                      </button>
+                      <button
+                        onClick={() => handleInsertIcon('heart', 'callout')}
+                        className="p-2 hover:bg-slate-100 rounded text-slate-700 flex justify-center"
+                        title="Heart"
+                      >
+                        <Heart size={18} />
+                      </button>
+                      <button
+                        onClick={() => handleInsertIcon('trophy', 'star')}
+                        className="p-2 hover:bg-slate-100 rounded text-slate-700 flex justify-center"
+                        title="Trophy"
+                      >
+                        <Trophy size={18} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
-          {/* DESIGN TAB */}
+          {/* ===================== DRAW TAB (Matching User's Screenshot) ===================== */}
+          {activeTab === 'draw' && (
+            <div className="flex items-center gap-3">
+              <button
+                onClick={() => setActiveTool('select')}
+                className={`flex flex-col items-center justify-center px-2.5 py-1 rounded cursor-pointer text-[11px] ${
+                  activeTool === 'select' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'hover:bg-slate-100'
+                }`}
+              >
+                <MousePointer size={18} className="mb-0.5" />
+                <span>Select</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setActiveTool('pen');
+                  setPenColor('#0f172a');
+                  setPenWidth(3);
+                }}
+                className={`flex flex-col items-center justify-center px-2.5 py-1 rounded cursor-pointer text-[11px] ${
+                  activeTool === 'pen' ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'hover:bg-slate-100'
+                }`}
+              >
+                <PenTool size={18} className="mb-0.5" />
+                <span>Draw Pen</span>
+              </button>
+
+              <button
+                onClick={() => {
+                  setActiveTool('highlighter');
+                  setPenColor('#facc15');
+                  setPenWidth(14);
+                }}
+                className={`flex flex-col items-center justify-center px-2.5 py-1 rounded cursor-pointer text-[11px] ${
+                  activeTool === 'highlighter' ? 'bg-amber-50 text-amber-700 border border-amber-200' : 'hover:bg-slate-100'
+                }`}
+              >
+                <Highlighter size={18} className="mb-0.5" />
+                <span>Highlighter</span>
+              </button>
+
+              <button
+                onClick={() => setActiveTool('eraser')}
+                className={`flex flex-col items-center justify-center px-2.5 py-1 rounded cursor-pointer text-[11px] ${
+                  activeTool === 'eraser' ? 'bg-red-50 text-red-700 border border-red-200' : 'hover:bg-slate-100'
+                }`}
+              >
+                <Eraser size={18} className="mb-0.5" />
+                <span>Eraser</span>
+              </button>
+
+              <div className="w-px h-8 bg-slate-200 mx-1" />
+
+              {/* Color Pens Palette */}
+              <div className="flex items-center gap-2">
+                {[
+                  { color: '#0f172a', name: 'Black' },
+                  { color: '#2563eb', name: 'Blue' },
+                  { color: '#dc2626', name: 'Red' },
+                  { color: '#16a34a', name: 'Green' }
+                ].map((p) => (
+                  <button
+                    key={p.color}
+                    onClick={() => {
+                      setActiveTool('pen');
+                      setPenColor(p.color);
+                    }}
+                    title={p.name}
+                    className={`w-6 h-6 rounded-full border-2 transition cursor-pointer ${
+                      activeTool === 'pen' && penColor === p.color ? 'border-blue-600 scale-110 shadow-sm' : 'border-slate-300'
+                    }`}
+                    style={{ backgroundColor: p.color }}
+                  />
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* ===================== DESIGN TAB (Matching User's Screenshot) ===================== */}
           {activeTab === 'design' && (
             <div className="flex items-center gap-3">
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
@@ -879,21 +1655,21 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                     className="flex flex-col items-center gap-1 p-1 rounded-md border border-slate-200 hover:border-blue-500 transition cursor-pointer"
                   >
                     <div
-                      className="w-12 h-7 rounded border border-black/10 flex items-center justify-center"
+                      className="w-12 h-7 rounded border border-black/10 flex items-center justify-center shadow-xs"
                       style={{ backgroundColor: t.bg }}
                     >
-                      <div className="w-3 h-3 rounded-full" style={{ backgroundColor: t.primary }} />
+                      <div className="w-3 h-3 rounded-full shadow-xs" style={{ backgroundColor: t.primary }} />
                     </div>
-                    <span className="text-[10px] text-slate-600">{t.name.split(' ')[0]}</span>
+                    <span className="text-[10px] text-slate-600 font-medium">{t.name.split(' ')[0]}</span>
                   </button>
                 ))}
               </div>
 
               <div className="w-px h-8 bg-slate-200 mx-1" />
 
-              {/* Background Color Picker */}
+              {/* Slide Background Color Picker */}
               {currentSlide && (
-                <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer font-medium">
+                <label className="flex items-center gap-1.5 text-xs text-slate-700 cursor-pointer font-medium">
                   <Palette size={16} className="text-slate-600" />
                   Background
                   <input
@@ -913,13 +1689,25 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
             </div>
           )}
 
-          {/* TRANSITIONS TAB */}
+          {/* ===================== TRANSITIONS TAB (Matching User's Screenshot) ===================== */}
           {activeTab === 'transitions' && (
             <div className="flex items-center gap-3">
+              <button
+                onClick={() => {
+                  alert(`Previewing '${currentSlide?.transition ?? 'fade'}' transition on slide!`);
+                }}
+                className="px-2.5 py-1.5 rounded bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer flex items-center gap-1"
+              >
+                <Play size={12} fill="currentColor" /> Preview
+              </button>
+
+              <div className="w-px h-8 bg-slate-200" />
+
               <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
-                Slide Transition:
+                Effect:
               </span>
-              {(['none', 'fade', 'push', 'wipe'] as const).map((effect) => (
+
+              {(['none', 'fade', 'push', 'wipe', 'morph', 'zoom'] as const).map((effect) => (
                 <button
                   key={effect}
                   onClick={() => {
@@ -930,9 +1718,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                       slideMap.set('transition', effect);
                     }
                   }}
-                  className={`px-3 py-1.5 rounded text-xs font-medium cursor-pointer capitalize border ${
-                    currentSlide?.transition === effect
-                      ? 'bg-blue-50 border-blue-600 text-blue-700'
+                  className={`px-3 py-1.5 rounded text-xs font-medium cursor-pointer capitalize border transition ${
+                    (currentSlide?.transition ?? 'none') === effect
+                      ? 'bg-blue-50 border-blue-600 text-blue-700 shadow-xs'
                       : 'border-slate-200 hover:bg-slate-100 text-slate-700'
                   }`}
                 >
@@ -961,7 +1749,7 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
             </div>
           )}
 
-          {/* VIEW TAB */}
+          {/* ===================== VIEW TAB ===================== */}
           {activeTab === 'view' && (
             <div className="flex items-center gap-3">
               <button
@@ -988,12 +1776,32 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
               >
                 150%
               </button>
+              <button
+                onClick={() => setZoom(2)}
+                className="px-2.5 py-1.5 rounded hover:bg-slate-100 text-slate-700 cursor-pointer"
+              >
+                200%
+              </button>
+
+              <div className="w-px h-8 bg-slate-200" />
+
+              <button
+                onClick={toggleNotesPane}
+                className={`px-3 py-1.5 rounded font-medium cursor-pointer border ${
+                  showNotesPane
+                    ? 'bg-blue-50 border-blue-500 text-blue-700'
+                    : 'border-slate-200 hover:bg-slate-100 text-slate-700'
+                }`}
+              >
+                Toggle Speaker Notes
+              </button>
             </div>
           )}
 
-          {/* FORMAT CONTEXTUAL TAB */}
+          {/* ===================== FORMAT CONTEXTUAL TAB ===================== */}
           {activeTab === 'format' && selectedElement && currentSlide && (
             <div className="flex items-center gap-3">
+              {/* Shape controls */}
               {selectedElement.type === 'shape' && (
                 <>
                   <label className="flex items-center gap-1.5 font-medium cursor-pointer">
@@ -1039,10 +1847,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                     }
                     className="bg-white border border-slate-200 rounded px-2 py-1 text-xs"
                   >
-                    <option value={0}>0 px Border</option>
-                    <option value={1}>1 px Border</option>
-                    <option value={2}>2 px Border</option>
-                    <option value={4}>4 px Border</option>
+                    <option value={0}>No Border</option>
+                    <option value={1}>1px Border</option>
+                    <option value={2}>2px Border</option>
+                    <option value={4}>4px Border</option>
                   </select>
 
                   <select
@@ -1056,15 +1864,87 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                     }
                     className="bg-white border border-slate-200 rounded px-2 py-1 text-xs"
                   >
-                    <option value={0}>Square (0px)</option>
+                    <option value={0}>Sharp (0px)</option>
                     <option value={8}>Rounded (8px)</option>
                     <option value={16}>Pill (16px)</option>
                   </select>
                 </>
               )}
 
+              {/* Image controls */}
+              {selectedElement.type === 'image' && (
+                <>
+                  <select
+                    value={selectedElement.fit}
+                    onChange={(e) =>
+                      commandManager.execute(updateElementStyleCommand, {
+                        slideId: currentSlide.id,
+                        elementId: selectedElement.id,
+                        patch: { fit: e.target.value }
+                      })
+                    }
+                    className="bg-white border border-slate-200 rounded px-2 py-1 text-xs"
+                  >
+                    <option value="contain">Fit: Contain</option>
+                    <option value="cover">Fit: Cover</option>
+                    <option value="fill">Fit: Stretch</option>
+                  </select>
+
+                  <select
+                    value={selectedElement.borderRadius ?? 0}
+                    onChange={(e) =>
+                      commandManager.execute(updateElementStyleCommand, {
+                        slideId: currentSlide.id,
+                        elementId: selectedElement.id,
+                        patch: { borderRadius: Number(e.target.value) }
+                      })
+                    }
+                    className="bg-white border border-slate-200 rounded px-2 py-1 text-xs"
+                  >
+                    <option value={0}>Square</option>
+                    <option value={8}>Rounded (8px)</option>
+                    <option value={24}>Large Curve</option>
+                  </select>
+                </>
+              )}
+
+              {/* Table controls */}
+              {selectedElement.type === 'table' && (
+                <>
+                  <button
+                    onClick={() => {
+                      const newRows = selectedElement.rows + 1;
+                      const newData = [...selectedElement.data, Array(selectedElement.cols).fill('')];
+                      commandManager.execute(updateElementStyleCommand, {
+                        slideId: currentSlide.id,
+                        elementId: selectedElement.id,
+                        patch: { rows: newRows, data: newData, h: selectedElement.h + 40 }
+                      });
+                    }}
+                    className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-xs font-medium cursor-pointer"
+                  >
+                    + Add Row
+                  </button>
+                  <button
+                    onClick={() => {
+                      const newCols = selectedElement.cols + 1;
+                      const newData = selectedElement.data.map((row) => [...row, '']);
+                      commandManager.execute(updateElementStyleCommand, {
+                        slideId: currentSlide.id,
+                        elementId: selectedElement.id,
+                        patch: { cols: newCols, data: newData, w: selectedElement.w + 80 }
+                      });
+                    }}
+                    className="px-2.5 py-1 rounded bg-slate-100 hover:bg-slate-200 text-xs font-medium cursor-pointer"
+                  >
+                    + Add Column
+                  </button>
+                </>
+              )}
+
               <div className="w-px h-8 bg-slate-200" />
 
+              {/* Stacking & Arrangement */}
               <button
                 onClick={() =>
                   commandManager.execute(reorderElementZCommand, {
@@ -1134,6 +2014,80 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
           </button>
         </div>
       </div>
+
+      {/* Stock Photos Modal */}
+      {isStockModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-2xl w-full p-6 animate-in zoom-in-95">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <h3 className="font-bold text-slate-800 text-base">Select Stock Photo</h3>
+              <button
+                onClick={() => setIsStockModalOpen(false)}
+                className="text-slate-400 hover:text-slate-600 font-bold"
+              >
+                ✕
+              </button>
+            </div>
+            <div className="grid grid-cols-3 gap-4 my-4 max-h-[420px] overflow-y-auto">
+              {STOCK_IMAGES.map((img) => (
+                <div
+                  key={img.url}
+                  onClick={() => handleInsertStockPhoto(img.url, img.title)}
+                  className="group relative rounded-lg overflow-hidden border border-slate-200 hover:border-blue-500 hover:shadow-md cursor-pointer transition"
+                >
+                  <img src={img.url} alt={img.title} className="w-full h-32 object-cover" />
+                  <div className="p-2 text-xs font-medium text-slate-700 bg-white truncate">
+                    {img.title}
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end pt-2 border-t border-slate-100">
+              <button
+                onClick={() => setIsStockModalOpen(false)}
+                className="px-4 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Presentation Info Modal */}
+      {isInfoModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-white rounded-xl shadow-2xl max-w-md w-full p-6 animate-in zoom-in-95">
+            <h3 className="font-bold text-slate-800 text-base mb-3">Presentation Properties</h3>
+            <div className="space-y-2 text-xs text-slate-600 mb-6">
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span className="font-medium text-slate-700">Title:</span>
+                <span>{deck.title}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span className="font-medium text-slate-700">Total Slides:</span>
+                <span>{deck.slideOrder.length}</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span className="font-medium text-slate-700">Slide Canvas:</span>
+                <span>960 × 540 pt (16:9 Widescreen)</span>
+              </div>
+              <div className="flex justify-between py-1 border-b border-slate-100">
+                <span className="font-medium text-slate-700">Active Theme:</span>
+                <span>{deck.theme.name}</span>
+              </div>
+            </div>
+            <div className="flex justify-end">
+              <button
+                onClick={() => setIsInfoModalOpen(false)}
+                className="px-4 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold"
+              >
+                Done
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </header>
   );
 };

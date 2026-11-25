@@ -1,6 +1,12 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useMemo } from 'react';
 import type { Slide, SlideElement } from '@deckforge/doc-model';
-import { CommandManager, updateElementTransformCommand, updateElementStyleCommand } from '@deckforge/commands';
+import {
+  CommandManager,
+  updateElementTransformCommand,
+  updateElementStyleCommand,
+  deleteElementCommand,
+  createElementCommand
+} from '@deckforge/commands';
 import { getHandlePositions, snapToStage, HandleType } from '@deckforge/geometry';
 import { useEditorUIStore } from '../../state/editorStore.js';
 
@@ -10,14 +16,33 @@ export interface OverlayLayerProps {
   stageScale: number;
 }
 
+interface MarqueeRect {
+  startX: number;
+  startY: number;
+  currentX: number;
+  currentY: number;
+}
+
 export const OverlayLayer: React.FC<OverlayLayerProps> = ({
   slide,
   commandManager,
   stageScale
 }) => {
-  const { selectedElementIds, toggleElementSelection } = useEditorUIStore();
+  const {
+    selectedElementIds,
+    setSelectedElementIds,
+    toggleElementSelection,
+    clearSelection,
+    activeTool,
+    penColor,
+    penWidth
+  } = useEditorUIStore();
+
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
   const [snapGuides, setSnapGuides] = useState<{ position: number; orientation: 'horizontal' | 'vertical' }[]>([]);
+  const [liveTransform, setLiveTransform] = useState<{ id: string; patch: Partial<SlideElement> } | null>(null);
+  const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
+  const [drawingPoints, setDrawingPoints] = useState<{ x: number; y: number }[] | null>(null);
 
   // Dragging state
   const dragRef = useRef<{
@@ -28,13 +53,41 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
     startY: number;
     elementStart: { x: number; y: number; w: number; h: number; rotation: number };
     elementId: string;
+    hasMoved: boolean;
   } | null>(null);
 
-  const selectedElement: SlideElement | undefined =
+  // Sort elements by z key exactly matching SlideRenderer
+  const sortedElements = useMemo(() => {
+    return Object.values(slide.elements).sort((a, b) => a.z.localeCompare(b.z));
+  }, [slide.elements]);
+
+  const rawSelectedElement: SlideElement | undefined =
     selectedElementIds.length === 1 ? slide.elements[selectedElementIds[0]!] : undefined;
 
+  // Selected element with live preview transform applied
+  const selectedElement: SlideElement | undefined = useMemo(() => {
+    if (!rawSelectedElement) return undefined;
+    if (liveTransform && liveTransform.id === rawSelectedElement.id) {
+      return { ...rawSelectedElement, ...liveTransform.patch } as SlideElement;
+    }
+    return rawSelectedElement;
+  }, [rawSelectedElement, liveTransform]);
+
+  // Click / Pointer Down on element
   const handlePointerDownElement = (elId: string, e: React.PointerEvent) => {
     e.stopPropagation();
+
+    // Eraser tool
+    if (activeTool === 'eraser') {
+      commandManager.execute(deleteElementCommand, {
+        slideId: slide.id,
+        elementId: elId
+      });
+      clearSelection();
+      return;
+    }
+
+    if (activeTool !== 'select') return;
     if (editingTextId === elId) return;
 
     if (!selectedElementIds.includes(elId)) {
@@ -50,12 +103,16 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
       startX: e.clientX,
       startY: e.clientY,
       elementStart: { x: el.x, y: el.y, w: el.w, h: el.h, rotation: el.rotation },
-      elementId: elId
+      elementId: elId,
+      hasMoved: false
     };
 
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {}
   };
 
+  // Pointer Down on Resize/Rotate Handle
   const handlePointerDownHandle = (handleType: HandleType, e: React.PointerEvent) => {
     e.stopPropagation();
     if (!selectedElement || selectedElement.locked) return;
@@ -73,18 +130,76 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
         h: selectedElement.h,
         rotation: selectedElement.rotation
       },
-      elementId: selectedElement.id
+      elementId: selectedElement.id,
+      hasMoved: false
     };
 
-    (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    try {
+      (e.target as HTMLElement).setPointerCapture(e.pointerId);
+    } catch {}
   };
 
+  // Pointer Down on Stage Background (Clear selection / Start Marquee / Start Drawing)
+  const handlePointerDownBackground = (e: React.PointerEvent) => {
+    if (e.target !== e.currentTarget) return;
+
+    const rect = e.currentTarget.getBoundingClientRect();
+    const stageX = (e.clientX - rect.left) / stageScale;
+    const stageY = (e.clientY - rect.top) / stageScale;
+
+    if (activeTool === 'pen' || activeTool === 'highlighter') {
+      setDrawingPoints([{ x: stageX, y: stageY }]);
+      try {
+        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {}
+      return;
+    }
+
+    if (activeTool === 'select') {
+      clearSelection();
+      setEditingTextId(null);
+      setMarquee({
+        startX: stageX,
+        startY: stageY,
+        currentX: stageX,
+        currentY: stageY
+      });
+      try {
+        (e.target as HTMLElement).setPointerCapture(e.pointerId);
+      } catch {}
+    }
+  };
+
+  // Pointer Move (Handles Dragging preview, Marquee, and Drawing)
   const handlePointerMove = (e: React.PointerEvent) => {
+    // 1. Drawing mode
+    if (drawingPoints) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const stageX = (e.clientX - rect.left) / stageScale;
+      const stageY = (e.clientY - rect.top) / stageScale;
+      setDrawingPoints((prev) => (prev ? [...prev, { x: stageX, y: stageY }] : null));
+      return;
+    }
+
+    // 2. Marquee selection
+    if (marquee) {
+      const rect = e.currentTarget.getBoundingClientRect();
+      const stageX = (e.clientX - rect.left) / stageScale;
+      const stageY = (e.clientY - rect.top) / stageScale;
+      setMarquee((prev) => (prev ? { ...prev, currentX: stageX, currentY: stageY } : null));
+      return;
+    }
+
+    // 3. Move / Resize / Rotate Element Preview (Atomic: do NOT spam commands!)
     if (!dragRef.current || !dragRef.current.active) return;
     const { mode, handleType, startX, startY, elementStart, elementId } = dragRef.current;
 
     const dx = (e.clientX - startX) / stageScale;
     const dy = (e.clientY - startY) / stageScale;
+
+    if (Math.abs(dx) > 1 || Math.abs(dy) > 1) {
+      dragRef.current.hasMoved = true;
+    }
 
     if (mode === 'move') {
       const rawRect = {
@@ -97,9 +212,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
       const snap = snapToStage(rawRect, 960, 540);
       setSnapGuides(snap.guides);
 
-      commandManager.execute(updateElementTransformCommand, {
-        slideId: slide.id,
-        elementId,
+      // Ephemeral preview: updates UI smoothly without pushing to Yjs undo stack
+      setLiveTransform({
+        id: elementId,
         patch: { x: snap.x, y: snap.y }
       });
     } else if (mode === 'resize' && handleType) {
@@ -125,9 +240,8 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
         }
       }
 
-      commandManager.execute(updateElementTransformCommand, {
-        slideId: slide.id,
-        elementId,
+      setLiveTransform({
+        id: elementId,
         patch: { x: newX, y: newY, w: newW, h: newH }
       });
     } else if (mode === 'rotate') {
@@ -141,17 +255,98 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
       let deg = Math.round((rad * 180) / Math.PI + 90);
       if (deg < 0) deg += 360;
 
-      commandManager.execute(updateElementTransformCommand, {
-        slideId: slide.id,
-        elementId,
+      setLiveTransform({
+        id: elementId,
         patch: { rotation: deg }
       });
     }
   };
 
+  // Pointer Up (Commit final transform once to CommandManager, or finalize marquee/drawing)
   const handlePointerUp = (e: React.PointerEvent) => {
-    if (dragRef.current) {
+    // 1. Finalize Drawing
+    if (drawingPoints && drawingPoints.length > 1) {
+      const xs = drawingPoints.map((p) => p.x);
+      const ys = drawingPoints.map((p) => p.y);
+      const minX = Math.min(...xs);
+      const maxX = Math.max(...xs);
+      const minY = Math.min(...ys);
+      const maxY = Math.max(...ys);
+      const w = Math.max(20, maxX - minX);
+      const h = Math.max(20, maxY - minY);
+
+      // Relative path string
+      const d = drawingPoints
+        .map((p, i) => `${i === 0 ? 'M' : 'L'} ${(p.x - minX).toFixed(1)} ${(p.y - minY).toFixed(1)}`)
+        .join(' ');
+
+      const newId = 'el-' + Math.random().toString(36).substring(2, 9);
+      commandManager.execute(createElementCommand, {
+        slideId: slide.id,
+        element: {
+          id: newId,
+          type: 'path',
+          name: activeTool === 'highlighter' ? 'Highlighter' : 'Pen Stroke',
+          x: Math.round(minX),
+          y: Math.round(minY),
+          w: Math.round(w),
+          h: Math.round(h),
+          rotation: 0,
+          flipX: false,
+          flipY: false,
+          opacity: activeTool === 'highlighter' ? 0.45 : 1,
+          locked: false,
+          hidden: false,
+          d,
+          stroke: activeTool === 'highlighter' ? '#facc15' : penColor,
+          strokeWidth: activeTool === 'highlighter' ? 14 : penWidth,
+          strokeLinecap: 'round',
+          strokeLinejoin: 'round'
+        }
+      });
+      setSelectedElementIds([newId]);
+      setDrawingPoints(null);
+      return;
+    } else if (drawingPoints) {
+      setDrawingPoints(null);
+    }
+
+    // 2. Finalize Marquee selection
+    if (marquee) {
+      const minX = Math.min(marquee.startX, marquee.currentX);
+      const maxX = Math.max(marquee.startX, marquee.currentX);
+      const minY = Math.min(marquee.startY, marquee.currentY);
+      const maxY = Math.max(marquee.startY, marquee.currentY);
+
+      // Only select if dragged more than 4px
+      if (maxX - minX > 4 || maxY - minY > 4) {
+        const hitIds: string[] = [];
+        for (const el of sortedElements) {
+          if (el.hidden) continue;
+          const elRight = el.x + el.w;
+          const elBottom = el.y + el.h;
+          // Check AABB intersection
+          if (el.x < maxX && elRight > minX && el.y < maxY && elBottom > minY) {
+            hitIds.push(el.id);
+          }
+        }
+        setSelectedElementIds(hitIds);
+      }
+      setMarquee(null);
+    }
+
+    // 3. Finalize Drag / Resize Transform (Atomic commit: exactly 1 undo entry!)
+    if (dragRef.current && dragRef.current.active) {
+      const { elementId, hasMoved } = dragRef.current;
+      if (hasMoved && liveTransform && liveTransform.id === elementId) {
+        commandManager.execute(updateElementTransformCommand, {
+          slideId: slide.id,
+          elementId,
+          patch: liveTransform.patch
+        });
+      }
       dragRef.current = null;
+      setLiveTransform(null);
       setSnapGuides([]);
       try {
         (e.target as HTMLElement).releasePointerCapture(e.pointerId);
@@ -167,8 +362,18 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
 
   return (
     <div
-      className="absolute inset-0 pointer-events-none"
-      style={{ width: '960px', height: '540px' }}
+      className="absolute inset-0 select-none cursor-default"
+      style={{
+        width: '960px',
+        height: '540px',
+        cursor:
+          activeTool === 'pen' || activeTool === 'highlighter'
+            ? 'crosshair'
+            : activeTool === 'eraser'
+            ? 'cell'
+            : 'default'
+      }}
+      onPointerDown={handlePointerDownBackground}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
     >
@@ -182,16 +387,58 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
               ? { left: `${guide.position}px`, top: 0, bottom: 0, width: '1px' }
               : { top: `${guide.position}px`, left: 0, right: 0, height: '1px' }),
             backgroundColor: '#ef4444',
-            zIndex: 9999
+            zIndex: 9999,
+            pointerEvents: 'none'
           }}
         />
       ))}
 
-      {/* Click / Select targets for elements */}
-      {Object.values(slide.elements).map((el) => {
+      {/* Marquee Selection Rectangle */}
+      {marquee && (
+        <div
+          style={{
+            position: 'absolute',
+            left: `${Math.min(marquee.startX, marquee.currentX)}px`,
+            top: `${Math.min(marquee.startY, marquee.currentY)}px`,
+            width: `${Math.abs(marquee.currentX - marquee.startX)}px`,
+            height: `${Math.abs(marquee.currentY - marquee.startY)}px`,
+            backgroundColor: 'rgba(37, 99, 235, 0.12)',
+            border: '1px solid #2563eb',
+            pointerEvents: 'none',
+            zIndex: 9998
+          }}
+        />
+      )}
+
+      {/* Live Freehand Drawing Path Preview */}
+      {drawingPoints && drawingPoints.length > 1 && (
+        <svg
+          className="absolute inset-0 pointer-events-none"
+          style={{ width: '960px', height: '540px', zIndex: 9997 }}
+        >
+          <path
+            d={drawingPoints
+              .map((p, i) => `${i === 0 ? 'M' : 'L'} ${p.x.toFixed(1)} ${p.y.toFixed(1)}`)
+              .join(' ')}
+            fill="none"
+            stroke={activeTool === 'highlighter' ? '#facc15' : penColor}
+            strokeWidth={activeTool === 'highlighter' ? 14 : penWidth}
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            opacity={activeTool === 'highlighter' ? 0.45 : 1}
+          />
+        </svg>
+      )}
+
+      {/* Element Hit Targets & Selection Outlines (Sorted by Z for identical stacking!) */}
+      {sortedElements.map((el, index) => {
         if (el.hidden) return null;
         const isSelected = selectedElementIds.includes(el.id);
         const isEditingText = editingTextId === el.id;
+
+        // Apply live preview transform if currently dragging this element
+        const displayEl =
+          liveTransform && liveTransform.id === el.id ? { ...el, ...liveTransform.patch } : el;
 
         return (
           <div
@@ -201,16 +448,26 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
             onDoubleClick={() => handleDoubleClick(el)}
             style={{
               position: 'absolute',
-              left: `${el.x}px`,
-              top: `${el.y}px`,
-              width: `${el.w}px`,
-              height: `${el.h}px`,
-              transform: `rotate(${el.rotation}deg)`,
+              left: `${displayEl.x}px`,
+              top: `${displayEl.y}px`,
+              width: `${displayEl.w}px`,
+              height: `${displayEl.h}px`,
+              transform: `rotate(${displayEl.rotation}deg)`,
               transformOrigin: 'center center',
-              cursor: el.locked ? 'default' : 'move',
+              cursor:
+                activeTool === 'eraser'
+                  ? 'cell'
+                  : el.locked
+                  ? 'default'
+                  : 'move',
               pointerEvents: isEditingText ? 'none' : 'auto',
-              border: isSelected ? '1.5px solid #2563eb' : '1px dashed transparent'
+              border: isSelected
+                ? '1.5px solid #2563eb'
+                : '1px solid transparent',
+              boxShadow: isSelected ? '0 0 0 1px rgba(37, 99, 235, 0.2)' : 'none',
+              zIndex: index + 1
             }}
+            className={!isSelected && activeTool === 'select' ? 'hover:border-blue-300/70 transition-colors' : ''}
           >
             {/* Inline Text Input when double clicked */}
             {isEditingText && el.type === 'text' && (
@@ -221,14 +478,19 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   width: '100%',
                   height: '100%',
                   resize: 'none',
-                  background: 'transparent',
-                  border: 'none',
+                  background: 'white',
+                  border: '1px solid #2563eb',
+                  borderRadius: '2px',
+                  boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
                   outline: 'none',
                   fontSize: `${el.fontSize}px`,
                   fontFamily: el.fontFamily,
                   color: el.color,
                   textAlign: el.align,
-                  pointerEvents: 'auto'
+                  pointerEvents: 'auto',
+                  padding: '4px',
+                  lineHeight: 1.25,
+                  zIndex: 9999
                 }}
                 onBlur={(e) => {
                   commandManager.execute(updateElementStyleCommand, {
@@ -260,7 +522,8 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
             height: `${selectedElement.h}px`,
             transform: `rotate(${selectedElement.rotation}deg)`,
             transformOrigin: 'center center',
-            pointerEvents: 'none'
+            pointerEvents: 'none',
+            zIndex: 9990
           }}
         >
           {/* Rotate stem line */}
@@ -299,17 +562,17 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                 onPointerDown={(e) => handlePointerDownHandle(h.type, e)}
                 style={{
                   position: 'absolute',
-                  left: `${h.x - (isRotate ? 5 : 4)}px`,
-                  top: `${h.y - (isRotate ? 5 : 4)}px`,
-                  width: isRotate ? '10px' : '8px',
-                  height: isRotate ? '10px' : '8px',
+                  left: `${h.x - (isRotate ? 6 : 4)}px`,
+                  top: `${h.y - (isRotate ? 6 : 4)}px`,
+                  width: isRotate ? '12px' : '8px',
+                  height: isRotate ? '12px' : '8px',
                   backgroundColor: '#ffffff',
                   border: '1.5px solid #2563eb',
                   borderRadius: isRotate ? '50%' : '1px',
-                  boxShadow: '0 1px 3px rgba(0, 0, 0, 0.25)',
+                  boxShadow: '0 1px 3px rgba(0, 0, 0, 0.3)',
                   cursor: h.cursor,
                   pointerEvents: 'auto',
-                  zIndex: 1000
+                  zIndex: 9995
                 }}
               />
             );

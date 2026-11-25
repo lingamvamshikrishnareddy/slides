@@ -35,6 +35,7 @@ describe('SlideRenderer', () => {
         bold: false,
         italic: false,
         underline: false,
+        strikethrough: false,
         align: 'left',
         verticalAlign: 'top'
       }

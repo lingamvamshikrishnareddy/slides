@@ -6,6 +6,10 @@ export interface TextRendererProps {
 }
 
 export const TextRenderer: React.FC<TextRendererProps> = ({ element }) => {
+  const textDecorations: string[] = [];
+  if (element.underline) textDecorations.push('underline');
+  if (element.strikethrough) textDecorations.push('line-through');
+
   return (
     <div
       style={{
@@ -25,11 +29,13 @@ export const TextRenderer: React.FC<TextRendererProps> = ({ element }) => {
         color: element.color,
         fontWeight: element.bold ? 'bold' : 'normal',
         fontStyle: element.italic ? 'italic' : 'normal',
-        textDecoration: element.underline ? 'underline' : 'none',
+        textDecoration: textDecorations.length > 0 ? textDecorations.join(' ') : 'none',
+        backgroundColor: element.backgroundColor ?? 'transparent',
         lineHeight: 1.25,
         wordBreak: 'break-word',
         userSelect: 'none',
-        padding: '4px'
+        padding: '4px',
+        whiteSpace: 'pre-wrap'
       }}
     >
       {element.content}

@@ -53,6 +53,7 @@ export function createInitialDeck(title = 'Untitled presentation'): Deck {
         bold: true,
         italic: false,
         underline: false,
+        strikethrough: false,
         align: 'center',
         verticalAlign: 'middle'
       },
@@ -78,6 +79,7 @@ export function createInitialDeck(title = 'Untitled presentation'): Deck {
         bold: false,
         italic: false,
         underline: false,
+        strikethrough: false,
         align: 'center',
         verticalAlign: 'middle'
       }

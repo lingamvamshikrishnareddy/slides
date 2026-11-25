@@ -4,6 +4,9 @@ import { TextRenderer } from './elements/TextRenderer.js';
 import { ShapeRenderer } from './elements/ShapeRenderer.js';
 import { ImageRenderer } from './elements/ImageRenderer.js';
 import { VideoRenderer } from './elements/VideoRenderer.js';
+import { TableRenderer } from './elements/TableRenderer.js';
+import { AudioRenderer } from './elements/AudioRenderer.js';
+import { PathRenderer } from './elements/PathRenderer.js';
 
 export type RenderMode = 'edit' | 'thumb' | 'present' | 'export';
 
@@ -43,7 +46,7 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
         ...style
       }}
     >
-      {elements.map((el) => {
+      {elements.map((el, index) => {
         if (el.hidden) return null;
 
         const elTransform = `translate(${el.x}px, ${el.y}px) rotate(${el.rotation}deg) scale(${el.flipX ? -1 : 1}, ${el.flipY ? -1 : 1})`;
@@ -62,7 +65,8 @@ export const SlideRenderer: React.FC<SlideRendererProps> = ({
               opacity: el.opacity,
               transform: elTransform,
               transformOrigin: 'center center',
-              pointerEvents: 'none'
+              pointerEvents: 'none',
+              zIndex: index + 1
             }}
           >
             {renderElementContent(el)}
@@ -83,6 +87,12 @@ function renderElementContent(el: SlideElement) {
       return <ImageRenderer element={el} />;
     case 'video':
       return <VideoRenderer element={el} />;
+    case 'table':
+      return <TableRenderer element={el} />;
+    case 'audio':
+      return <AudioRenderer element={el} />;
+    case 'path':
+      return <PathRenderer element={el} />;
     default:
       return null;
   }

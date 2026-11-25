@@ -1,11 +1,16 @@
 import { create } from 'zustand';
 
+export type EditorTool = 'select' | 'text' | 'shape' | 'pen' | 'highlighter' | 'eraser';
+
 export interface EditorUIState {
   selectedSlideId: string | null;
   selectedElementIds: string[];
   zoom: number;
   pan: { x: number; y: number };
-  activeTool: 'select' | 'text' | 'rect' | 'ellipse';
+  activeTool: EditorTool;
+  penColor: string;
+  penWidth: number;
+  showNotesPane: boolean;
   isPresenting: boolean;
   copiedElements: any[];
 
@@ -15,7 +20,10 @@ export interface EditorUIState {
   clearSelection: () => void;
   setZoom: (zoom: number) => void;
   setPan: (pan: { x: number; y: number } | ((prev: { x: number; y: number }) => { x: number; y: number })) => void;
-  setActiveTool: (tool: 'select' | 'text' | 'rect' | 'ellipse') => void;
+  setActiveTool: (tool: EditorTool) => void;
+  setPenColor: (color: string) => void;
+  setPenWidth: (width: number) => void;
+  toggleNotesPane: () => void;
   setIsPresenting: (val: boolean) => void;
   setCopiedElements: (elements: any[]) => void;
 }
@@ -26,6 +34,9 @@ export const useEditorUIStore = create<EditorUIState>((set) => ({
   zoom: 1,
   pan: { x: 0, y: 0 },
   activeTool: 'select',
+  penColor: '#0f172a',
+  penWidth: 3,
+  showNotesPane: false,
   isPresenting: false,
   copiedElements: [],
 
@@ -49,6 +60,9 @@ export const useEditorUIStore = create<EditorUIState>((set) => ({
       pan: typeof pan === 'function' ? pan(state.pan) : pan
     })),
   setActiveTool: (tool) => set({ activeTool: tool }),
+  setPenColor: (color) => set({ penColor: color }),
+  setPenWidth: (width) => set({ penWidth: width }),
+  toggleNotesPane: () => set((s) => ({ showNotesPane: !s.showNotesPane })),
   setIsPresenting: (isPresenting) => set({ isPresenting }),
   setCopiedElements: (copiedElements) => set({ copiedElements })
 }));
