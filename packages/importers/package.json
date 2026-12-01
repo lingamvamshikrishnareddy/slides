@@ -1,0 +1,23 @@
+{
+  "name": "@deckforge/importers",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./src/index.ts",
+  "types": "./src/index.ts",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@deckforge/doc-model": "workspace:*",
+    "fast-xml-parser": "^4.5.3",
+    "jszip": "^3.10.1",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/jszip": "^3.4.1",
+    "typescript": "^5.7.3",
+    "vitest": "^3.0.7"
+  }
+}

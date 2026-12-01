@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import type { Deck } from '@deckforge/doc-model';
 import {
   createInitialDeck,
@@ -7,6 +7,7 @@ import {
 } from '@deckforge/doc-model';
 import { CommandManager } from '@deckforge/commands';
 import { useEditorUIStore } from '../state/editorStore.js';
+import { loadAutosavedDeck, saveAutosavedDeck } from '../state/localPersistence.js';
 import { Toolbar } from './toolbar/Toolbar.js';
 import { Filmstrip } from './filmstrip/Filmstrip.js';
 import { Canvas } from './canvas/Canvas.js';
@@ -17,8 +18,14 @@ export interface EditorShellProps {
 }
 
 export const EditorShell: React.FC<EditorShellProps> = ({ initialDeck }) => {
-  const [doc, setDoc] = useState(() => deckJsonToYDoc(initialDeck ?? createInitialDeck()));
+  const shouldPersist = initialDeck === undefined;
+
+  const [doc, setDoc] = useState(() =>
+    deckJsonToYDoc(initialDeck ?? loadAutosavedDeck() ?? createInitialDeck())
+  );
   const [deck, setDeck] = useState<Deck>(() => yDocToDeckJson(doc));
+  const latestDeckRef = useRef<Deck>(deck);
+  latestDeckRef.current = deck;
 
   const commandManager = useMemo(() => new CommandManager(doc), [doc]);
   const { selectedSlideId, setSelectedSlideId, isPresenting, setIsPresenting } = useEditorUIStore();
@@ -32,22 +39,52 @@ export const EditorShell: React.FC<EditorShellProps> = ({ initialDeck }) => {
     }
   }, [deck, selectedSlideId, setSelectedSlideId]);
 
-  // Synchronize Yjs mutations to React deck state
+  // Synchronize Yjs mutations to React deck state and persist locally
   useEffect(() => {
+    let saveTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const flushSave = () => {
+      if (saveTimer) {
+        clearTimeout(saveTimer);
+        saveTimer = null;
+      }
+      if (shouldPersist) {
+        saveAutosavedDeck(latestDeckRef.current);
+      }
+    };
+
     const handleUpdate = () => {
-      setDeck(yDocToDeckJson(doc));
+      const nextDeck = yDocToDeckJson(doc);
+      latestDeckRef.current = nextDeck;
+      setDeck(nextDeck);
+
+      if (shouldPersist) {
+        if (saveTimer) clearTimeout(saveTimer);
+        saveTimer = setTimeout(() => {
+          saveAutosavedDeck(latestDeckRef.current);
+          saveTimer = null;
+        }, 150);
+      }
     };
 
     doc.on('update', handleUpdate);
+    window.addEventListener('beforeunload', flushSave);
+
     return () => {
       doc.off('update', handleUpdate);
+      window.removeEventListener('beforeunload', flushSave);
+      flushSave();
     };
-  }, [doc]);
+  }, [doc, shouldPersist]);
 
   const handleDeckLoaded = (newDeck: Deck) => {
     const newDoc = deckJsonToYDoc(newDeck);
+    latestDeckRef.current = newDeck;
     setDoc(newDoc);
     setDeck(newDeck);
+    if (shouldPersist) {
+      saveAutosavedDeck(newDeck);
+    }
     if (newDeck.slideOrder.length > 0) {
       setSelectedSlideId(newDeck.slideOrder[0]!);
     }

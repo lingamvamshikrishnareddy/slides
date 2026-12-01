@@ -1,4 +1,9 @@
+import fs from 'node:fs';
 import { defineConfig, devices } from '@playwright/test';
+
+const systemChromePath = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+const useSystemChrome =
+  process.platform === 'win32' && !process.env.CI && fs.existsSync(systemChromePath);
 
 export default defineConfig({
   testDir: '.',
@@ -15,7 +20,10 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] }
+      use: {
+        ...devices['Desktop Chrome'],
+        ...(useSystemChrome ? { channel: 'chrome' } : {})
+      }
     }
   ],
   webServer: {

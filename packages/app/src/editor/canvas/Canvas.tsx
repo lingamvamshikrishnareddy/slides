@@ -361,15 +361,20 @@ export const Canvas: React.FC<CanvasProps> = ({ deck, commandManager }) => {
         {showNotesPane && (
           <div className="h-28 p-2 bg-white">
             <textarea
+              key={currentSlide.id}
+              aria-label="Speaker notes"
               placeholder="Click to add speaker notes for this slide..."
-              defaultValue={currentSlide.notes ?? ''}
+              value={currentSlide.notes ?? ''}
               className="w-full h-full text-xs text-slate-700 resize-none border border-slate-200 rounded p-2 focus:outline-none focus:border-blue-500"
-              onBlur={(e) => {
-                const slidesMap = commandManager.doc.getMap('slides');
-                const slideMap = slidesMap.get(currentSlide.id) as any;
-                if (slideMap) {
-                  slideMap.set('notes', e.target.value);
-                }
+              onChange={(e) => {
+                const value = e.target.value;
+                commandManager.doc.transact(() => {
+                  const slidesMap = commandManager.doc.getMap('slides');
+                  const slideMap = slidesMap.get(currentSlide.id) as any;
+                  if (slideMap) {
+                    slideMap.set('notes', value);
+                  }
+                }, commandManager.origin);
               }}
             />
           </div>

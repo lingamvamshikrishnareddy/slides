@@ -18,6 +18,14 @@ This document tracks intentional deferrals across phases according to `docs/SPEC
 - **Slideshow / Present Mode**: Full-window presentation view with keyboard navigation and slide counter.
 - **File IO**: Client-side native `.deck` zip format (manifest, snapshot, and JSON mirror).
 
+## Delivered in Phase 5 (Promoted Ahead of Phase 4)
+- **Native PowerPoint Export (`.pptx`)**: ECMA-376 OOXML export via `@deckforge/exporters` (`pptxgenjs`) supporting 960×540 pt canvas, styled text & bullet/numbered lists, all 8 preset shapes, embedded PNG/JPEG/GIF images, tables with headers/striping/borders, freeform ink paths (`custGeom`), custom backgrounds, speaker notes, and hidden slides.
+- **PowerPoint Import (`.pptx`)**: OOXML import via `@deckforge/importers` (`jszip` + `fast-xml-parser`) supporting themes, 16:9/4:3 scaling, text/lists, shapes, images, tables, groups, and speaker notes with structured compatibility warnings.
+- **PDF & Image Archive Export**: Multi-page `.pdf` export (`jsPDF`) and `.png` zip export rendered directly via `<SlideRenderer mode="export" />`.
+- **Known Scope Boundaries**:
+  - Embedded `<video>` and `<audio>` elements export to `.pptx` as linked reference cards with an `ExportWarning` (binary video/audio streams are not downloaded/embedded offline).
+  - External charts/SmartArt frames in imported `.pptx` files emit an `UNSUPPORTED_ELEMENT` warning (full ECharts integration is scheduled for Phase 7).
+
 ## Items Scheduled for Phase 2 (Full Editor)
 - Rich text ProseMirror / TipTap integration with multi-paragraph formatting and lists.
 - Full table editor with cell merge/split and Excel/CSV paste.

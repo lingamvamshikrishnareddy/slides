@@ -128,6 +128,8 @@ export function deckJsonToYDoc(deck: Deck, yDoc = new Y.Doc()): Y.Doc {
       slideMap.set('background', slide.background);
       slideMap.set('notes', slide.notes);
       slideMap.set('hidden', slide.hidden);
+      slideMap.set('transition', slide.transition);
+      slideMap.set('transitionDuration', slide.transitionDuration);
 
       const elementsMap = new Y.Map<any>();
       for (const [elId, el] of Object.entries(slide.elements)) {

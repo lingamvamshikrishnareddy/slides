@@ -1,4 +1,4 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { useState, useRef, useMemo, useCallback, useEffect } from 'react';
 import type { Slide, SlideElement } from '@deckforge/doc-model';
 import {
   CommandManager,
@@ -39,10 +39,55 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
   } = useEditorUIStore();
 
   const [editingTextId, setEditingTextId] = useState<string | null>(null);
+  const [textDraft, setTextDraft] = useState<string>('');
+  const [editingTableId, setEditingTableId] = useState<string | null>(null);
   const [snapGuides, setSnapGuides] = useState<{ position: number; orientation: 'horizontal' | 'vertical' }[]>([]);
   const [liveTransform, setLiveTransform] = useState<{ id: string; patch: Partial<SlideElement> } | null>(null);
   const [marquee, setMarquee] = useState<MarqueeRect | null>(null);
   const [drawingPoints, setDrawingPoints] = useState<{ x: number; y: number }[] | null>(null);
+
+  const editingTextRef = useRef<{
+    slideId: string;
+    elementId: string;
+    committed: string;
+    draft: string;
+  } | null>(null);
+  const textCommitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const commitTextEdit = useCallback(() => {
+    if (textCommitTimerRef.current) {
+      clearTimeout(textCommitTimerRef.current);
+      textCommitTimerRef.current = null;
+    }
+    const active = editingTextRef.current;
+    if (!active) return;
+    if (active.draft !== active.committed) {
+      commandManager.execute(updateElementStyleCommand, {
+        slideId: active.slideId,
+        elementId: active.elementId,
+        patch: { content: active.draft }
+      });
+      active.committed = active.draft;
+    }
+  }, [commandManager]);
+
+  const finishTextEdit = useCallback(() => {
+    commitTextEdit();
+    editingTextRef.current = null;
+    setEditingTextId(null);
+  }, [commitTextEdit]);
+
+  // Flush pending inline text edits on slide change or unmount/unload
+  useEffect(() => {
+    window.addEventListener('beforeunload', commitTextEdit);
+    return () => {
+      window.removeEventListener('beforeunload', commitTextEdit);
+      commitTextEdit();
+      editingTextRef.current = null;
+      setEditingTextId(null);
+      setEditingTableId(null);
+    };
+  }, [slide.id, commitTextEdit]);
 
   // Dragging state
   const dragRef = useRef<{
@@ -88,7 +133,14 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
     }
 
     if (activeTool !== 'select') return;
-    if (editingTextId === elId) return;
+    if (editingTextId === elId || editingTableId === elId) return;
+
+    if (editingTextId && editingTextId !== elId) {
+      finishTextEdit();
+    }
+    if (editingTableId && editingTableId !== elId) {
+      setEditingTableId(null);
+    }
 
     if (!selectedElementIds.includes(elId)) {
       toggleElementSelection(elId, e.shiftKey);
@@ -156,8 +208,9 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
     }
 
     if (activeTool === 'select') {
+      finishTextEdit();
+      setEditingTableId(null);
       clearSelection();
-      setEditingTextId(null);
       setMarquee({
         startX: stageX,
         startY: stageY,
@@ -356,7 +409,19 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
 
   const handleDoubleClick = (el: SlideElement) => {
     if (el.type === 'text') {
+      finishTextEdit();
+      setEditingTableId(null);
+      setTextDraft(el.content);
+      editingTextRef.current = {
+        slideId: slide.id,
+        elementId: el.id,
+        committed: el.content,
+        draft: el.content
+      };
       setEditingTextId(el.id);
+    } else if (el.type === 'table') {
+      finishTextEdit();
+      setEditingTableId(el.id);
     }
   };
 
@@ -435,6 +500,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
         if (el.hidden) return null;
         const isSelected = selectedElementIds.includes(el.id);
         const isEditingText = editingTextId === el.id;
+        const isEditingTable = editingTableId === el.id;
 
         // Apply live preview transform if currently dragging this element
         const displayEl =
@@ -460,7 +526,7 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   : el.locked
                   ? 'default'
                   : 'move',
-              pointerEvents: isEditingText ? 'none' : 'auto',
+              pointerEvents: isEditingText || isEditingTable ? 'none' : 'auto',
               border: isSelected
                 ? '1.5px solid #2563eb'
                 : '1px solid transparent',
@@ -473,18 +539,21 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
             {isEditingText && el.type === 'text' && (
               <textarea
                 autoFocus
-                defaultValue={el.content}
+                aria-label="Edit slide text"
+                value={textDraft}
                 style={{
                   width: '100%',
                   height: '100%',
                   resize: 'none',
                   background: 'white',
-                  border: '1px solid #2563eb',
+                  border: '1.5px solid #2563eb',
                   borderRadius: '2px',
                   boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.1)',
                   outline: 'none',
                   fontSize: `${el.fontSize}px`,
                   fontFamily: el.fontFamily,
+                  fontWeight: el.bold ? 'bold' : 'normal',
+                  fontStyle: el.italic ? 'italic' : 'normal',
                   color: el.color,
                   textAlign: el.align,
                   pointerEvents: 'auto',
@@ -492,27 +561,126 @@ export const OverlayLayer: React.FC<OverlayLayerProps> = ({
                   lineHeight: 1.25,
                   zIndex: 9999
                 }}
-                onBlur={(e) => {
-                  commandManager.execute(updateElementStyleCommand, {
-                    slideId: slide.id,
-                    elementId: el.id,
-                    patch: { content: e.target.value }
-                  });
-                  setEditingTextId(null);
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setTextDraft(val);
+                  if (editingTextRef.current) {
+                    editingTextRef.current.draft = val;
+                  }
+                  if (textCommitTimerRef.current) {
+                    clearTimeout(textCommitTimerRef.current);
+                  }
+                  textCommitTimerRef.current = setTimeout(() => {
+                    commitTextEdit();
+                  }, 200);
+                }}
+                onBlur={() => {
+                  finishTextEdit();
                 }}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') {
-                    setEditingTextId(null);
+                    e.preventDefault();
+                    finishTextEdit();
                   }
                 }}
               />
+            )}
+
+            {/* Inline Table Editor when double clicked */}
+            {isEditingTable && el.type === 'table' && (
+              <div
+                style={{
+                  width: '100%',
+                  height: '100%',
+                  pointerEvents: 'auto',
+                  backgroundColor: '#ffffff',
+                  border: '2px solid #2563eb',
+                  boxShadow: '0 8px 20px rgba(0, 0, 0, 0.15)',
+                  zIndex: 9999
+                }}
+                onPointerDown={(e) => e.stopPropagation()}
+              >
+                <table
+                  style={{
+                    width: '100%',
+                    height: '100%',
+                    borderCollapse: 'collapse',
+                    tableLayout: 'fixed'
+                  }}
+                >
+                  <tbody>
+                    {Array.from({ length: el.rows }).map((_, r) => {
+                      const isHeader = el.headerRow && r === 0;
+                      return (
+                        <tr
+                          key={r}
+                          style={{
+                            backgroundColor: isHeader ? el.headerBg : '#ffffff'
+                          }}
+                        >
+                          {Array.from({ length: el.cols }).map((_, c) => {
+                            const cellVal = el.data?.[r]?.[c] ?? '';
+                            return (
+                              <td
+                                key={c}
+                                style={{
+                                  border: `1px solid ${el.borderColor}`,
+                                  padding: 0
+                                }}
+                              >
+                                <input
+                                  type="text"
+                                  aria-label={`Table cell row ${r + 1} column ${c + 1}`}
+                                  autoFocus={r === 0 && c === 0}
+                                  value={cellVal}
+                                  onChange={(e) => {
+                                    const nextData = Array.from({ length: el.rows }, (_, ri) =>
+                                      Array.from({ length: el.cols }, (_, ci) =>
+                                        ri === r && ci === c
+                                          ? e.target.value
+                                          : (el.data?.[ri]?.[ci] ?? '')
+                                      )
+                                    );
+                                    commandManager.execute(updateElementStyleCommand, {
+                                      slideId: slide.id,
+                                      elementId: el.id,
+                                      patch: { data: nextData }
+                                    });
+                                  }}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Escape') {
+                                      e.preventDefault();
+                                      setEditingTableId(null);
+                                    }
+                                  }}
+                                  style={{
+                                    width: '100%',
+                                    height: '100%',
+                                    border: 'none',
+                                    outline: 'none',
+                                    padding: '4px 8px',
+                                    fontSize: '14px',
+                                    fontWeight: isHeader ? 600 : 400,
+                                    color: isHeader ? el.headerColor : '#0f172a',
+                                    backgroundColor: 'transparent'
+                                  }}
+                                />
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             )}
           </div>
         );
       })}
 
       {/* Handles for single selected element */}
-      {selectedElement && !editingTextId && (
+      {selectedElement && !editingTextId && !editingTableId && (
         <div
           style={{
             position: 'absolute',

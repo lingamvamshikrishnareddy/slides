@@ -8,7 +8,15 @@ import {
   reorderElementZCommand,
   createSlideCommand
 } from '@deckforge/commands';
-import { exportDeckZip, importDeckZip } from '@deckforge/doc-model';
+import {
+  ActionFeedback,
+  runExportPdf,
+  runExportPngZip,
+  runExportPptx,
+  runImportPptx,
+  runOpenDeck,
+  runSaveDeckProject
+} from '../../export/deckExportActions.js';
 import { usePlatform } from '../../context/PlatformContext.js';
 import { useEditorUIStore } from '../../state/editorStore.js';
 import {
@@ -68,7 +76,16 @@ import {
   Heart,
   Trophy,
   Download,
-  Printer
+  Printer,
+  FileDown,
+  FileArchive,
+  Presentation,
+  FileUp,
+  List,
+  ListOrdered,
+  Loader2,
+  AlertCircle,
+  X
 } from 'lucide-react';
 
 export type RibbonTab = 'file' | 'home' | 'insert' | 'draw' | 'design' | 'transitions' | 'view' | 'format';
@@ -83,6 +100,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
   const platform = usePlatform();
   const [activeTab, setActiveTab] = useState<RibbonTab>('home');
   const [isFileMenuOpen, setIsFileMenuOpen] = useState(false);
+  const [isExportMenuOpen, setIsExportMenuOpen] = useState(false);
+  const [busyMessage, setBusyMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<ActionFeedback | null>(null);
   const [isShapePickerOpen, setIsShapePickerOpen] = useState(false);
   const [isPictureMenuOpen, setIsPictureMenuOpen] = useState(false);
   const [isStockModalOpen, setIsStockModalOpen] = useState(false);
@@ -130,6 +150,18 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
       commandManager.undoManager.off('stack-cleared', checkState);
     };
   }, [commandManager]);
+
+  // Close dropdown menus on Escape key
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFileMenuOpen(false);
+        setIsExportMenuOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const currentSlide = selectedSlideId ? deck.slides[selectedSlideId] : undefined;
   const selectedElement: SlideElement | undefined =
@@ -698,26 +730,125 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
     setSelectedElementIds([newId]);
   };
 
-  // Save / Open .deck
+  // Save / Export / Open / Import handlers
   const handleSaveDeck = async () => {
-    const zipData = await exportDeckZip(deck, commandManager.doc);
-    const filename = `${deck.title.replace(/[^a-zA-Z0-9_-]/g, '_')}.deck`;
-    await platform.saveFile(filename, zipData, 'application/zip');
     setIsFileMenuOpen(false);
+    setIsExportMenuOpen(false);
+    setBusyMessage('Saving .deck project...');
+    try {
+      const result = await runSaveDeckProject(deck, commandManager.doc, platform);
+      setFeedback(result);
+    } catch (err) {
+      setFeedback({ kind: 'error', message: `Failed to save .deck project: ${(err as Error).message}` });
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  const handleExportPptx = async () => {
+    setIsFileMenuOpen(false);
+    setIsExportMenuOpen(false);
+    setBusyMessage('Generating PowerPoint (.pptx)...');
+    try {
+      const result = await runExportPptx(deck, platform, (current, total) => {
+        setBusyMessage(`Exporting PPTX (${current}/${total})...`);
+      });
+      setFeedback(result);
+    } catch (err) {
+      setFeedback({ kind: 'error', message: `PowerPoint export failed: ${(err as Error).message}` });
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  const handleExportPdf = async () => {
+    setIsFileMenuOpen(false);
+    setIsExportMenuOpen(false);
+    setBusyMessage('Rendering PDF pages...');
+    try {
+      const result = await runExportPdf(deck, platform, (current, total) => {
+        setBusyMessage(`Exporting PDF (${current}/${total})...`);
+      });
+      setFeedback(result);
+    } catch (err) {
+      setFeedback({ kind: 'error', message: `PDF export failed: ${(err as Error).message}` });
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  const handleExportPngZip = async () => {
+    setIsFileMenuOpen(false);
+    setIsExportMenuOpen(false);
+    setBusyMessage('Exporting slide images...');
+    try {
+      const result = await runExportPngZip(deck, platform, (current, total) => {
+        setBusyMessage(`Capturing PNG (${current}/${total})...`);
+      });
+      setFeedback(result);
+    } catch (err) {
+      setFeedback({ kind: 'error', message: `Image zip export failed: ${(err as Error).message}` });
+    } finally {
+      setBusyMessage(null);
+    }
+  };
+
+  const handleImportPptx = async () => {
+    setIsFileMenuOpen(false);
+    setIsExportMenuOpen(false);
+    setBusyMessage('Importing PowerPoint (.pptx)...');
+    try {
+      const result = await runImportPptx(platform);
+      if (result.deck && onDeckLoaded) {
+        onDeckLoaded(result.deck);
+      }
+      if (result.feedback) {
+        setFeedback(result.feedback);
+      }
+    } catch (err) {
+      setFeedback({ kind: 'error', message: `Failed to import .pptx file: ${(err as Error).message}` });
+    } finally {
+      setBusyMessage(null);
+    }
   };
 
   const handleOpenDeck = async () => {
     setIsFileMenuOpen(false);
-    const file = await platform.openFile('.deck');
-    if (!file) return;
     try {
-      const { deck: loadedDeck } = await importDeckZip(file.data);
-      if (onDeckLoaded) {
-        onDeckLoaded(loadedDeck);
+      const result = await runOpenDeck(platform);
+      if (result.deck && onDeckLoaded) {
+        onDeckLoaded(result.deck);
+      }
+      if (result.feedback) {
+        setFeedback(result.feedback);
       }
     } catch (err) {
-      alert('Failed to load .deck file: ' + (err as Error).message);
+      setFeedback({ kind: 'error', message: `Failed to load .deck file: ${(err as Error).message}` });
     }
+  };
+
+  const handleToggleListFormat = (kind: 'bullet' | 'numbered') => {
+    if (!selectedElement || selectedElement.type !== 'text' || !currentSlide) return;
+    const lines = selectedElement.content.split(/\r?\n/);
+    const allBulleted = lines.every((l) => !l.trim() || /^(?:•|-|\*)\s+/.test(l));
+    const allNumbered = lines.every((l) => !l.trim() || /^\d+[.)]\s+/.test(l));
+
+    const updated = lines
+      .map((line, idx) => {
+        const stripped = line.replace(/^(?:•|-|\*|\d+[.)])\s+/, '');
+        if (!stripped.trim()) return '';
+        if (kind === 'bullet') {
+          return allBulleted ? stripped : `• ${stripped}`;
+        }
+        return allNumbered ? stripped : `${idx + 1}. ${stripped}`;
+      })
+      .join('\n');
+
+    commandManager.execute(updateElementStyleCommand, {
+      slideId: currentSlide.id,
+      elementId: selectedElement.id,
+      patch: { content: updated }
+    });
   };
 
   // Apply Theme
@@ -762,13 +893,17 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
           <span className="text-slate-300">|</span>
 
           <input
+            key={deck.id}
             type="text"
-            defaultValue={deck.title}
+            value={deck.title}
             aria-label="Presentation title"
             className="text-xs font-semibold text-slate-700 hover:bg-slate-100 px-2 py-1 rounded transition border border-transparent focus:border-blue-500 focus:bg-white focus:outline-none min-w-[200px]"
-            onBlur={(e) => {
-              const metaMap = commandManager.doc.getMap('deck');
-              metaMap.set('title', e.target.value);
+            onChange={(e) => {
+              const title = e.target.value;
+              commandManager.doc.transact(() => {
+                const metaMap = commandManager.doc.getMap('deck');
+                metaMap.set('title', title);
+              }, commandManager.origin);
             }}
           />
 
@@ -776,13 +911,80 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
             <CheckCircle2 size={13} className="text-emerald-600" />
             <span>Autosaved locally</span>
           </div>
+
+          {busyMessage && (
+            <div
+              role="status"
+              className="flex items-center gap-1.5 text-[11px] text-blue-700 font-medium bg-blue-50 px-2.5 py-0.5 rounded-full border border-blue-200"
+            >
+              <Loader2 size={12} className="animate-spin" />
+              <span>{busyMessage}</span>
+            </div>
+          )}
         </div>
 
-        {/* Top Right: Present & Speaker Notes quick action */}
+        {/* Top Right: Export Split Button, Speaker Notes, & Present */}
         <div className="flex items-center gap-2">
+          <div className="relative inline-flex items-stretch rounded-md shadow-sm">
+            <button
+              type="button"
+              onClick={handleExportPptx}
+              disabled={Boolean(busyMessage)}
+              aria-label="Download PowerPoint (.pptx)"
+              title="Download PowerPoint (.pptx)"
+              className="flex items-center gap-1.5 text-xs bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white pl-3 pr-2.5 py-1.5 rounded-l-md font-semibold transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            >
+              <Presentation size={14} />
+              <span>Download PowerPoint (.pptx)</span>
+            </button>
+
+            <span className="w-px bg-orange-500/80" aria-hidden="true" />
+
+            <button
+              type="button"
+              onClick={() => setIsExportMenuOpen((v) => !v)}
+              disabled={Boolean(busyMessage)}
+              aria-haspopup="menu"
+              aria-expanded={isExportMenuOpen}
+              aria-label="More export options"
+              title="More export formats (PDF, PNG zip)"
+              className="flex items-center justify-center bg-orange-600 hover:bg-orange-700 disabled:opacity-60 text-white px-2 py-1.5 rounded-r-md transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+            >
+              <ChevronDown size={14} />
+            </button>
+
+            {isExportMenuOpen && (
+              <div
+                role="menu"
+                aria-label="More export options"
+                className="absolute right-0 top-full mt-1 w-60 bg-white rounded-lg shadow-2xl border border-slate-200 py-1.5 z-50 text-xs"
+              >
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportPdf}
+                  className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium focus-visible:outline-none focus-visible:bg-slate-100"
+                >
+                  <FileDown size={15} className="text-rose-600 shrink-0" />
+                  <span>Download PDF (.pdf)</span>
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportPngZip}
+                  className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium focus-visible:outline-none focus-visible:bg-slate-100"
+                >
+                  <FileArchive size={15} className="text-indigo-600 shrink-0" />
+                  <span>Export as Images (.png zip)</span>
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
+            type="button"
             onClick={toggleNotesPane}
-            className={`flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md font-medium border transition cursor-pointer ${
+            className={`flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-md font-medium border transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               showNotesPane
                 ? 'bg-blue-50 text-blue-700 border-blue-300'
                 : 'text-slate-600 border-slate-200 hover:bg-slate-50'
@@ -792,8 +994,9 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
           </button>
 
           <button
+            type="button"
             onClick={() => setIsPresenting(true)}
-            className="flex items-center gap-1.5 text-xs bg-red-600 hover:bg-red-700 text-white px-3.5 py-1.5 rounded-md font-semibold shadow-sm transition cursor-pointer"
+            className="flex items-center gap-1.5 text-xs bg-red-600 hover:bg-red-700 text-white px-3.5 py-1.5 rounded-md font-semibold shadow-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
           >
             <Play size={13} fill="currentColor" /> Present (F5)
           </button>
@@ -805,62 +1008,120 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
         {/* File Menu Dropdown Button */}
         <div className="relative">
           <button
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={isFileMenuOpen}
             onClick={() => setIsFileMenuOpen(!isFileMenuOpen)}
-            className={`px-3 py-1.5 rounded text-xs font-semibold transition cursor-pointer flex items-center gap-1 ${
+            className={`px-3 py-1.5 rounded text-xs font-semibold transition cursor-pointer flex items-center gap-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 ${
               isFileMenuOpen ? 'bg-blue-600 text-white shadow-xs' : 'hover:bg-slate-200 text-slate-800'
             }`}
           >
             File <ChevronDown size={12} />
           </button>
 
-          {/* File Menu Dropdown (Matching PowerPoint Web screenshot) */}
+          {/* File Menu Dropdown */}
           {isFileMenuOpen && (
-            <div className="absolute left-0 top-full mt-1 w-64 bg-white rounded-lg shadow-2xl border border-slate-200 py-2 z-50 text-xs animate-in fade-in zoom-in-95 duration-100">
+            <div
+              role="menu"
+              aria-label="File menu"
+              className="absolute left-0 top-full mt-1 w-72 bg-white rounded-lg shadow-2xl border border-slate-200 py-2 z-50 text-xs animate-in fade-in zoom-in-95 duration-100"
+            >
               <div className="px-3 py-2 border-b border-slate-100 bg-slate-50/80 mb-1">
                 <div className="flex items-center gap-1.5 text-emerald-600 font-semibold text-[11px]">
                   <CheckCircle2 size={13} />
-                  <span>Autosaved to Documents</span>
+                  <span>Autosaved locally</span>
                 </div>
                 <div className="text-[10px] text-slate-400 mt-0.5 truncate">{deck.title}</div>
               </div>
 
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   commandManager.execute(createSlideCommand, {});
                   setIsFileMenuOpen(false);
                 }}
-                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium"
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium focus-visible:outline-none focus-visible:bg-slate-100"
               >
                 <Plus size={15} className="text-blue-600" /> New Slide
               </button>
 
               <button
+                type="button"
+                role="menuitem"
+                onClick={handleImportPptx}
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium focus-visible:outline-none focus-visible:bg-slate-100"
+              >
+                <FileUp size={15} className="text-orange-600" /> Open / Import .pptx...
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
                 onClick={handleOpenDeck}
-                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700"
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 focus-visible:outline-none focus-visible:bg-slate-100"
               >
                 <FolderOpen size={15} className="text-amber-600" /> Open .deck File...
               </button>
 
+              <div className="border-t border-slate-100 my-1.5" />
+
+              <div className="px-2 pb-1">
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={handleExportPptx}
+                  className="w-full text-left px-2.5 py-2 rounded-md bg-orange-600 hover:bg-orange-700 text-white flex items-center gap-2.5 cursor-pointer font-semibold shadow-xs focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                >
+                  <Presentation size={15} className="text-white shrink-0" />
+                  <span>Download PowerPoint (.pptx)</span>
+                </button>
+              </div>
+
               <button
-                onClick={handleSaveDeck}
-                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium"
+                type="button"
+                role="menuitem"
+                onClick={handleExportPdf}
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium focus-visible:outline-none focus-visible:bg-slate-100"
               >
-                <Save size={15} className="text-emerald-600" /> Save .deck File
+                <FileDown size={15} className="text-rose-600" /> Download PDF (.pdf)
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={handleExportPngZip}
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium focus-visible:outline-none focus-visible:bg-slate-100"
+              >
+                <FileArchive size={15} className="text-indigo-600" /> Export as Images (.png zip)
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                onClick={handleSaveDeck}
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 font-medium focus-visible:outline-none focus-visible:bg-slate-100"
+              >
+                <Save size={15} className="text-emerald-600" /> Save .deck Project
               </button>
 
               <div className="border-t border-slate-100 my-1.5" />
 
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   setIsFileMenuOpen(false);
                   window.print();
                 }}
-                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700"
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 focus-visible:outline-none focus-visible:bg-slate-100"
               >
-                <Printer size={15} className="text-slate-600" /> Print / Export PDF...
+                <Printer size={15} className="text-slate-600" /> Print...
               </button>
 
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   const jsonStr = JSON.stringify(deck, null, 2);
                   const blob = new Blob([jsonStr], { type: 'application/json' });
@@ -869,9 +1130,10 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                   a.href = url;
                   a.download = `${deck.title}.json`;
                   a.click();
+                  URL.revokeObjectURL(url);
                   setIsFileMenuOpen(false);
                 }}
-                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700"
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 focus-visible:outline-none focus-visible:bg-slate-100"
               >
                 <Download size={15} className="text-indigo-600" /> Export JSON
               </button>
@@ -879,11 +1141,13 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
               <div className="border-t border-slate-100 my-1.5" />
 
               <button
+                type="button"
+                role="menuitem"
                 onClick={() => {
                   setIsFileMenuOpen(false);
                   setIsInfoModalOpen(true);
                 }}
-                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700"
+                className="w-full text-left px-3 py-2 hover:bg-slate-100 flex items-center gap-2.5 cursor-pointer text-slate-700 focus-visible:outline-none focus-visible:bg-slate-100"
               >
                 <FileText size={15} className="text-slate-500" /> Presentation Info
               </button>
@@ -1199,6 +1463,28 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
                       }`}
                     >
                       <AlignJustify size={14} />
+                    </button>
+
+                    <div className="w-px h-3.5 bg-slate-200 mx-0.5" />
+
+                    {/* Bullet & Numbered List Toggles */}
+                    <button
+                      type="button"
+                      onClick={() => handleToggleListFormat('bullet')}
+                      title="Bulleted List"
+                      aria-label="Bulleted List"
+                      className="p-1 rounded cursor-pointer hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <List size={14} />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleListFormat('numbered')}
+                      title="Numbered List"
+                      aria-label="Numbered List"
+                      className="p-1 rounded cursor-pointer hover:bg-slate-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+                    >
+                      <ListOrdered size={14} />
                     </button>
 
                     {/* Text Color */}
@@ -2086,6 +2372,36 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* Export / Import Status Toast */}
+      {feedback && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`fixed bottom-4 right-4 z-50 max-w-md px-3.5 py-2.5 rounded-lg shadow-xl border text-xs flex items-center gap-2.5 ${
+            feedback.kind === 'error'
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : feedback.kind === 'warning'
+              ? 'bg-amber-50 border-amber-200 text-amber-900'
+              : 'bg-emerald-50 border-emerald-200 text-emerald-900'
+          }`}
+        >
+          {feedback.kind === 'error' || feedback.kind === 'warning' ? (
+            <AlertCircle size={15} className="shrink-0" />
+          ) : (
+            <CheckCircle2 size={15} className="shrink-0" />
+          )}
+          <span className="flex-1 font-medium">{feedback.message}</span>
+          <button
+            type="button"
+            aria-label="Dismiss notification"
+            onClick={() => setFeedback(null)}
+            className="p-0.5 rounded hover:bg-black/5 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+          >
+            <X size={13} />
+          </button>
         </div>
       )}
     </header>
