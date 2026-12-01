@@ -1,8 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "installCommand": "pnpm install",
-  "buildCommand": "pnpm --filter @deckforge/web build",
-  "outputDirectory": "apps/web/dist",
+  "buildCommand": "pnpm --filter @deckforge/web build && node -e \"const fs=require('fs'); fs.rmSync('dist',{recursive:true,force:true}); fs.cpSync('apps/web/dist','dist',{recursive:true});\"",
+  "outputDirectory": "dist",
   "framework": "vite",
   "rewrites": [
     {
