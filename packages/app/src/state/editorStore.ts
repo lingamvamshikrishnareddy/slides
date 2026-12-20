@@ -1,8 +1,10 @@
 import { create } from 'zustand';
 
 export type EditorTool = 'select' | 'text' | 'shape' | 'pen' | 'highlighter' | 'eraser';
+export type WorkspaceMode = 'editor' | 'presenter' | 'library';
 
 export interface EditorUIState {
+  activeWorkspace: WorkspaceMode;
   selectedSlideId: string | null;
   selectedElementIds: string[];
   zoom: number;
@@ -14,6 +16,7 @@ export interface EditorUIState {
   isPresenting: boolean;
   copiedElements: any[];
 
+  setActiveWorkspace: (mode: WorkspaceMode) => void;
   setSelectedSlideId: (id: string | null) => void;
   setSelectedElementIds: (ids: string[]) => void;
   toggleElementSelection: (id: string, multi?: boolean) => void;
@@ -29,6 +32,7 @@ export interface EditorUIState {
 }
 
 export const useEditorUIStore = create<EditorUIState>((set) => ({
+  activeWorkspace: 'editor',
   selectedSlideId: null,
   selectedElementIds: [],
   zoom: 1,
@@ -40,6 +44,7 @@ export const useEditorUIStore = create<EditorUIState>((set) => ({
   isPresenting: false,
   copiedElements: [],
 
+  setActiveWorkspace: (activeWorkspace) => set({ activeWorkspace }),
   setSelectedSlideId: (id) => set({ selectedSlideId: id, selectedElementIds: [] }),
   setSelectedElementIds: (ids) => set({ selectedElementIds: ids }),
   toggleElementSelection: (id, multi = false) =>

@@ -26,6 +26,14 @@ This document tracks intentional deferrals across phases according to `docs/SPEC
   - Embedded `<video>` and `<audio>` elements export to `.pptx` as linked reference cards with an `ExportWarning` (binary video/audio streams are not downloaded/embedded offline).
   - External charts/SmartArt frames in imported `.pptx` files emit an `UNSUPPORTED_ELEMENT` warning (full ECharts integration is scheduled for Phase 7).
 
+## Delivered in AI Presenter & Multi-Format Library Suite
+- **Grounded AI Presenter & Voice Room (`@deckforge/ai`, `@deckforge/app`)**:
+  - Presentations Hub with `.pptx` drag-and-drop (up to 200 MB), cover slide previews via `<SlideRenderer mode="thumb" />`, and 8 configurable voice personas (`Aoede`, `Kore`, `Leda`, `Charon`, `Orus`, `Puck`, `Fenrir`, `Zephyr`), 4 tones, 2 delivery styles (`Conversation` vs `Keynote`), and 2 speaking paces (`Calm` vs `Normal`).
+  - Full-Screen Live Voice Presenter / Class Room with synchronized live captions (`S` / `M` / `L`), Web Speech API TTS + `SpeechRecognition` barge-in, one-tap comprehension chips (`I understood`, `Explain again`, `Example please`), inline text Q&A, and session `Activity` logging.
+  - Multi-Format Study Library supporting `.pdf` (`pdfjs-dist`), `.docx`, `.pptx`, `.md`, `.txt`, pasted text, and image batches (up to 20 files / 25 MB), with automatic topic & question extraction, multi-tab Document Reader with zoom, grounded `Practice` quiz, `Progress` dashboard, and shareable links.
+- **Known Scope Boundaries**:
+  - Voice narration and Q&A run offline via Web Speech API + deterministic deck-grounded retrieval by default (with optional client-side BYOK Gemini enhancement). Cloud WebRTC audio streaming and cross-device database sharing for large media decks remain deferred until the Phase 3 backend (`apps/api` + Postgres) is built.
+
 ## Items Scheduled for Phase 2 (Full Editor)
 - Rich text ProseMirror / TipTap integration with multi-paragraph formatting and lists.
 - Full table editor with cell merge/split and Excel/CSV paste.

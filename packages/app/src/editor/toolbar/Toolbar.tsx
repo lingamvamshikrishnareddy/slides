@@ -85,7 +85,9 @@ import {
   ListOrdered,
   Loader2,
   AlertCircle,
-  X
+  X,
+  BookOpen,
+  Mic
 } from 'lucide-react';
 
 export type RibbonTab = 'file' | 'home' | 'insert' | 'draw' | 'design' | 'transitions' | 'view' | 'format';
@@ -94,9 +96,19 @@ export interface ToolbarProps {
   deck: Deck;
   commandManager: CommandManager;
   onDeckLoaded?: (newDeck: Deck) => void;
+  onOpenAIPresenter?: () => void;
+  onOpenLibrary?: () => void;
+  onLaunchAIPresent?: () => void;
 }
 
-export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLoaded }) => {
+export const Toolbar: React.FC<ToolbarProps> = ({
+  deck,
+  commandManager,
+  onDeckLoaded,
+  onOpenAIPresenter,
+  onOpenLibrary,
+  onLaunchAIPresent
+}) => {
   const platform = usePlatform();
   const [activeTab, setActiveTab] = useState<RibbonTab>('home');
   const [isFileMenuOpen, setIsFileMenuOpen] = useState(false);
@@ -907,9 +919,28 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
             }}
           />
 
-          <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200/60 shadow-xs">
+          <div className="flex items-center gap-1.5 text-[11px] text-emerald-700 font-medium bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200/60 shadow-xs shrink-0">
             <CheckCircle2 size={13} className="text-emerald-600" />
             <span>Autosaved locally</span>
+          </div>
+
+          <div className="hidden md:flex items-center gap-1 bg-slate-100 p-0.5 rounded-lg border border-slate-200 shrink-0">
+            <button
+              type="button"
+              onClick={onOpenAIPresenter}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-700 hover:bg-white hover:text-indigo-700 transition cursor-pointer"
+            >
+              <Mic size={12} className="text-indigo-600" />
+              <span>AI Presenter</span>
+            </button>
+            <button
+              type="button"
+              onClick={onOpenLibrary}
+              className="flex items-center gap-1 px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-700 hover:bg-white hover:text-emerald-700 transition cursor-pointer"
+            >
+              <BookOpen size={12} className="text-emerald-600" />
+              <span>Library</span>
+            </button>
           </div>
 
           {busyMessage && (
@@ -993,10 +1024,21 @@ export const Toolbar: React.FC<ToolbarProps> = ({ deck, commandManager, onDeckLo
             <FileText size={13} /> Notes
           </button>
 
+          {onLaunchAIPresent && (
+            <button
+              type="button"
+              onClick={onLaunchAIPresent}
+              title="Present live with AI voice & Q&A"
+              className="flex items-center gap-1.5 text-xs bg-indigo-600 hover:bg-indigo-700 text-white px-3 py-1.5 rounded-md font-semibold shadow-sm transition cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500"
+            >
+              <Sparkles size={13} /> AI Present
+            </button>
+          )}
+
           <button
             type="button"
             onClick={() => setIsPresenting(true)}
-            className="flex items-center gap-1.5 text-xs bg-red-600 hover:bg-red-700 text-white px-3.5 py-1.5 rounded-md font-semibold shadow-sm transition cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
+            className="flex items-center gap-1.5 text-xs bg-red-600 hover:bg-red-700 text-white px-3.5 py-1.5 rounded-md font-semibold shadow-sm transition cursor-pointer whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500"
           >
             <Play size={13} fill="currentColor" /> Present (F5)
           </button>

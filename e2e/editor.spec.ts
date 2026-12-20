@@ -155,4 +155,64 @@ test.describe('Deckforge Core Editor E2E', () => {
       'Highlight Q4 revenue growth'
     );
   });
+
+  test('supports AI Presenter hub configuration, live voice Q&A room, and Multi-Format Library study workflow', async ({
+    page
+  }) => {
+    // 1. Open AI Presenter hub from Editor toolbar
+    await page.getByRole('button', { name: 'AI Presenter', exact: true }).click();
+    await expect(page.getByText('An AI presenter your')).toBeVisible();
+
+    // Load current editor deck into Presentations Hub & configure Presenter
+    await page.getByRole('button', { name: /Present Current Editor Deck/i }).click();
+    await page.getByLabel(/Presenter's name/i).fill('Riya');
+    await page.getByRole('button', { name: /Kore/i }).click();
+    await page.getByRole('button', { name: /Keynote/i }).click();
+    await page.getByRole('button', { name: 'Save presenter' }).click();
+    await expect(page.getByText(/Presenter configuration saved/i)).toBeVisible();
+
+    // Launch live AI Voice Room
+    await page.getByRole('button', { name: 'Present live' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Live AI Presenter Session' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.getByRole('button', { name: /Ask Riya/i })).toBeVisible();
+
+    // Ask grounded question via inline text input
+    await dialog.getByRole('button', { name: 'Type a question' }).click();
+    await dialog
+      .getByRole('textbox', { name: 'Ask a question about this presentation' })
+      .fill('What is Deckforge?');
+    await dialog.getByRole('button', { name: 'Ask', exact: true }).click();
+    await expect(dialog.getByText(/Based on page 1/i).first()).toBeVisible();
+
+    // Comprehension chip & exit
+    await dialog.getByRole('button', { name: 'Example please' }).click();
+    await dialog.getByRole('button', { name: 'Exit full screen' }).click();
+    await expect(dialog).toHaveCount(0);
+
+    // Return to Editor then switch to Library
+    await page.getByRole('button', { name: 'Back to Editor' }).click();
+    await page.getByRole('button', { name: 'Library', exact: true }).click();
+    await expect(page.getByText('What are we studying today?')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Your shelf' })).toBeVisible();
+
+    // Paste text study flow
+    await page.getByRole('button', { name: 'Paste text' }).click();
+    await page
+      .getByRole('textbox', { name: 'Paste study notes or text' })
+      .fill('# Newton Laws\n- Every action has an equal and opposite reaction.\nWhat is inertia?');
+    await page.getByRole('textbox', { name: 'Optional custom title' }).fill('Physics Motion');
+    await page.getByRole('button', { name: 'Start studying' }).click();
+
+    await expect(page.getByText(/"Physics Motion" is on your shelf/i)).toBeVisible();
+    await page
+      .locator('div')
+      .filter({ hasText: 'Physics Motion' })
+      .getByRole('button', { name: /Open/i })
+      .first()
+      .click();
+    await expect(page.getByRole('heading', { name: 'Physics Motion' })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Topics/i })).toBeVisible();
+    await expect(page.getByRole('tab', { name: /Questions/i })).toBeVisible();
+  });
 });

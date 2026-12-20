@@ -19,6 +19,7 @@
     "@deckforge/i18n": "workspace:*",
     "@deckforge/exporters": "workspace:*",
     "@deckforge/importers": "workspace:*",
+    "@deckforge/ai": "workspace:*",
     "zustand": "^5.0.3",
     "lucide-react": "^1.16.0",
     "yjs": "^13.6.23"

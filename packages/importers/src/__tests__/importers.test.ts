@@ -1,6 +1,10 @@
 import { describe, it, expect } from 'vitest';
 import JSZip from 'jszip';
-import { importPptxToDeck } from '../index.js';
+import {
+  importFilesToLibraryDocument,
+  importPastedTextToLibraryDocument,
+  importPptxToDeck
+} from '../index.js';
 
 const TINY_PNG_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
@@ -163,5 +167,51 @@ describe('@deckforge/importers', () => {
     const bytes = await badZip.generateAsync({ type: 'uint8array' });
 
     await expect(importPptxToDeck(bytes)).rejects.toThrow('Invalid .pptx file');
+  });
+
+  it('ingests DOCX, Markdown, pasted text, and image batches into LibraryDocuments', async () => {
+    // 1. DOCX
+    const docxZip = new JSZip();
+    docxZip.file(
+      'word/document.xml',
+      `<?xml version="1.0" encoding="UTF-8"?>
+      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body>
+          <w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>Physics Motion</w:t></w:r></w:p>
+          <w:p><w:r><w:t>What is Newtons second law?</w:t></w:r></w:p>
+          <w:p><w:r><w:t>Force equals mass times acceleration.</w:t></w:r></w:p>
+        </w:body>
+      </w:document>`
+    );
+    const docxBytes = await docxZip.generateAsync({ type: 'uint8array' });
+    const docxDoc = await importFilesToLibraryDocument(
+      [{ name: 'chapter-3.docx', data: docxBytes }],
+      { customTitle: 'Physics - Chapter 3: Motion' }
+    );
+    expect(docxDoc.title).toBe('Physics - Chapter 3: Motion');
+    expect(docxDoc.sourceType).toBe('docx');
+    expect(docxDoc.topics.length).toBeGreaterThanOrEqual(1);
+    expect(docxDoc.questions.some((q) => q.question.includes('Newtons second law'))).toBe(true);
+
+    // 2. Markdown
+    const mdBytes = new TextEncoder().encode('# Topic One\n- Point A\n\n# Topic Two\n- Point B');
+    const mdDoc = await importFilesToLibraryDocument([{ name: 'notes.md', data: mdBytes }]);
+    expect(mdDoc.sourceType).toBe('md');
+    expect(mdDoc.pageCount).toBe(2);
+
+    // 3. Pasted text
+    const pasted = importPastedTextToLibraryDocument('Executive Summary\nRevenue grew 40%.', 'Q4 Notes');
+    expect(pasted.title).toBe('Q4 Notes');
+    expect(pasted.sourceType).toBe('paste');
+
+    // 4. Images batch
+    const imgBytes = Uint8Array.from(atob(TINY_PNG_BASE64), (c) => c.charCodeAt(0));
+    const imgDoc = await importFilesToLibraryDocument([
+      { name: 'page1.png', data: imgBytes },
+      { name: 'page2.png', data: imgBytes }
+    ]);
+    expect(imgDoc.sourceType).toBe('image');
+    expect(imgDoc.pageCount).toBe(2);
+    expect(imgDoc.pages[0]!.imageDataUrl?.startsWith('data:image/png;base64,')).toBe(true);
   });
 });

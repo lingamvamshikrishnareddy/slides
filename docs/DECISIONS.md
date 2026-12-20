@@ -26,3 +26,11 @@
   - Add `fast-xml-parser` in `@deckforge/importers` (per `docs/SPEC.md` §3.1) alongside `jszip` for controlled OOXML `.pptx` parsing.
   - Add `jspdf` and `html-to-image` in `@deckforge/exporters` so PDF and PNG zip exports capture the exact `<SlideRenderer mode="export" />` output into multi-page PDFs and image archives.
 - **Consequences**: Users can immediately export and import industry-standard `.pptx` and `.pdf` files directly in the browser and desktop shells with zero backend dependency.
+
+## ADR 0005: Client-Side PDF Ingestion (`pdfjs-dist`) and Grounded AI Presenter (`@deckforge/ai`)
+- **Status**: Accepted
+- **Context**: Users need to upload PDF, DOCX, Markdown, plain text, images, and PPTX files into Deckforge's Library and AI Voice Presenter directly in the browser (hosted statically on Vercel without a Python/LibreOffice backend).
+- **Decision**:
+  - Add `pdfjs-dist` to `@deckforge/importers` for client-side PDF page counting, text extraction, and high-DPI canvas page rendering.
+  - Create `@deckforge/ai` with Zod schemas (`PresenterConfig`, `LibraryDocument`, `LiveSession`), 8 voice persona definitions, automatic topic/question/practice-quiz extraction, and a deterministic deck-grounded narration & Q&A retrieval engine (with optional user-supplied Gemini API key support).
+- **Consequences**: Both AI Presentation Mode and Multi-Format Live Study/Class Mode run completely client-side with zero required backend or committed API secrets.
