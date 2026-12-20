@@ -12,7 +12,7 @@
   "dependencies": {
     "@deckforge/doc-model": "workspace:*",
     "@deckforge/ai": "workspace:*",
-    "fast-xml-parser": "^4.5.3",
+    "fast-xml-parser": "^5.12.1",
     "jszip": "^3.10.1",
     "pdfjs-dist": "^4.10.38",
     "zod": "^3.24.2"
